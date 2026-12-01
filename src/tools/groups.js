@@ -7,8 +7,8 @@
  *  agentes  lanzar agentes de desarrollo y consultar código, commits y pull requests; también la administración de Praxon
  *           (notas permanentes y revisión automática, que son globales y no de cada persona)
  *  google   agenda y correo
- *  okr-consulta  consultar los objetivos trimestrales (OKR) propios; MyRAYPA lo deriva del acceso al módulo OKR
- *  okr-escritura hacer check-ins y marcar hitos de OKR (con confirmación); derivado igual. Qué objetivos puede tocar lo decide MyRAYPA
+ *  okr-consulta  consultar los objetivos trimestrales (OKR), propios y de su rama del organigrama; MyRAYPA lo deriva del acceso al módulo OKR
+ *  okr-escritura crear, editar y gestionar OKR, hacer check-ins y marcar hitos (siempre con confirmación); derivado igual. Qué objetivos puede tocar lo decide MyRAYPA
  *
  * Lo que no esté en esta tabla se trata como `agentes` (el grupo más restringido): una herramienta nueva nunca queda abierta
  * a todos por olvido.

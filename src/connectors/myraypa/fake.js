@@ -263,6 +263,122 @@ export class FakeMyraypa {
     this.okrCalls.push(['milestone', krId, body]);
     return { ok: true, objective: { ...o, krs: o.krs } };
   }
+  okrPeople = [
+    { id: 'u1', name: 'Alex Ivanov', position: 'CTO', manager: null, directReports: 1 },
+    { id: 'u2', name: 'Marta Soler', position: 'Responsable de producto', manager: 'Alex Ivanov', directReports: 0 },
+  ];
+  async okrDirectory({ q = '' } = {}) {
+    const n = String(q).toLowerCase();
+    const people = this.okrPeople.filter((p) => !n || p.name.toLowerCase().includes(n));
+    return { total: people.length, people };
+  }
+  async okrTeam({ quarter } = {}) {
+    const q = this.#okrQuarter(quarter);
+    return { quarter: q, lead: { id: 'u1', name: 'Alex Ivanov' }, summary: { people: 1, withoutObjectives: 0, pendingApproval: 1, approved: 0, staleKrs: 0, objectives: 1 }, members: [{ id: 'u2', name: 'Marta Soler', directReports: 0, counts: { total: 1, proposal: 1, approved: 0, closed: 0 }, achievementPct: null, health: 'sin dato', staleKrs: 0, planning: 'pendiente de aprobar', objectives: [{ id: 'okrM', quarter: q, title: 'Reducir tiempos de entrega', status: 'pendiente de aprobación del responsable directo', owner: 'Marta Soler', achievementPct: null, health: 'sin dato' }] }] };
+  }
+  async okrPersonObjectives(userId, { quarter } = {}) {
+    const q = this.#okrQuarter(quarter);
+    if (userId === 'u2') return { quarter: q, count: 1, objectives: [{ id: 'okrM', quarter: q, title: 'Reducir tiempos de entrega', status: 'pendiente de aprobación del responsable directo', owner: 'Marta Soler', krs: [] }] };
+    if (userId === 'x') throw new MyraypaError('No permitido: No tienes acceso a los objetivos de esta persona', 403);
+    return { quarter: q, count: 0, objectives: [] };
+  }
+  async okrPersonEvolution(userId) {
+    return { person: { id: userId, name: 'Marta Soler' }, from: '2025-Q4', to: '2027-Q1', overallPct: 70, current: { quarter: '2027-Q1', openObjectives: 1 }, quarters: [{ quarter: '2026-Q4', achievementPct: 70, health: 'ámbar', count: 1, corrected: false, objectives: [{ title: 'Onboarding', achievementPct: 70, shared: false }] }] };
+  }
+  async okrApprovals() {
+    return { pendingAsN1: [{ id: 'okrM', quarter: '2027-Q1', title: 'Reducir tiempos de entrega', status: 'pendiente de aprobación del responsable directo', owner: 'Marta Soler', krs: [{ title: 'Días medios de entrega', type: 'manual', unit: 'd', baseline: 9, target: 5 }] }], pendingAsN2: [], approvedByMe: [], allOpen: [], counts: { n1: 1, n2: 0 } };
+  }
+  async okrPanel({ quarter } = {}) {
+    const q = this.#okrQuarter(quarter);
+    return { quarter: q, counts: { mine: 2, team: 1, shared: 0 }, mine: this.okr.objectives.map((o) => ({ id: o.id, title: o.title, person: o.owner, status: o.status, achievementPct: o.achievementPct })), team: [] };
+  }
+  async okrSummary({ quarter } = {}) {
+    const q = this.#okrQuarter(quarter);
+    return { quarter: q, adoption: { people: 2, withObjectives: 2, withApproved: 1, pct: 100 }, objectives: { total: 3, proposal: 2, approved: 1, closed: 0 }, achievementPct: 55, distribution: { green: 0, amber: 1, red: 0, noData: 2 }, people: [] };
+  }
+  async okrQuarters() {
+    return { current: '2027-Q1', quarters: [{ quarter: '2027-Q2', objectives: 0 }, { quarter: '2027-Q1', objectives: 2 }, { quarter: '2026-Q4', objectives: 1 }] };
+  }
+  async okrProjects() {
+    return { projects: [{ id: 'p1', name: 'Plataforma MyRAYPA', status: 'active' }] };
+  }
+  async okrKpis() {
+    return { kpis: [{ id: 'k1', key: 'ftfr', name: 'FTFR', description: 'First time fix rate', unit: '%', direction: 'increase', dimensions: ['linea'] }] };
+  }
+  #okrObj(id) {
+    const o = this.okr.objectives.find((x) => x.id === id);
+    if (!o) throw new MyraypaError('No encontrado', 404);
+    return o;
+  }
+  async okrCreate(body) {
+    if (!body.krs?.length) throw new MyraypaError('Petición no válida: El objetivo necesita al menos un resultado clave (KR)', 400);
+    const o = { id: `okrN${this.okr.objectives.length}`, quarter: body.quarter ?? this.okr.quarter, title: body.title, kind: body.parentId ? 'vinculado' : 'independiente', status: 'pendiente de aprobación del responsable directo', owner: 'Alex', collaborators: [], achievementPct: null, health: 'sin dato', krs: body.krs.map((k, i) => ({ id: `krN${i}`, ...k, current: null, achievementPct: null, health: 'sin dato' })) };
+    this.okr.objectives.push(o);
+    this.okrCalls.push(['create', null, body]);
+    return { ok: true, objective: o };
+  }
+  async okrUpdate(id, body) {
+    const o = this.#okrObj(id);
+    if (body.title) o.title = body.title;
+    this.okrCalls.push(['update', id, body]);
+    return { ok: true, objective: o, reopened: o.status === 'aprobado' };
+  }
+  async okrDelete(id) {
+    const o = this.#okrObj(id);
+    if (!o.status.startsWith('pendiente')) throw new MyraypaError('Petición no válida: Solo se pueden borrar objetivos en Propuesta', 400);
+    this.okr.objectives = this.okr.objectives.filter((x) => x.id !== id);
+    this.okrCalls.push(['delete', id]);
+    return { ok: true };
+  }
+  async okrAssign(id, body) {
+    this.#okrObj(id);
+    this.okrCalls.push(['assign', id, body]);
+    return { ok: true, mode: body.mode, created: [] };
+  }
+  async okrSetProject(id, projectId) {
+    this.#okrObj(id);
+    this.okrCalls.push(['project', id, projectId]);
+    return { ok: true, objective: this.#okrObj(id) };
+  }
+  async okrApprove(id, body = {}) {
+    const o = this.#okrObj(id);
+    if (!o.status.startsWith('pendiente')) throw new MyraypaError('Petición no válida: El objetivo ya está aprobado', 400);
+    o.status = 'aprobado';
+    this.okrCalls.push(['approve', id, body]);
+    return { ok: true, objective: o };
+  }
+  async okrReturn(id, body) {
+    const o = this.#okrObj(id);
+    this.okrCalls.push(['return', id, body]);
+    return { ok: true, objective: o };
+  }
+  async okrClose(id, body = {}) {
+    const o = this.#okrObj(id);
+    if (o.status !== 'aprobado') throw new MyraypaError('Petición no válida: Solo se cierran objetivos aprobados', 400);
+    o.status = 'cerrado';
+    this.okrCalls.push(['close', id, body]);
+    return { ok: true, objective: o };
+  }
+  async okrRollover(id, body = {}) {
+    const o = this.#okrObj(id);
+    this.okrCalls.push(['rollover', id, body]);
+    return { ok: true, objective: o };
+  }
+  async okrDeleteCheckin(krId, period) {
+    const { o } = this.#okrKr(krId);
+    this.okrCalls.push(['deleteCheckin', krId, period]);
+    return { ok: true, objective: o };
+  }
+  async okrVerify(krId, verified) {
+    const { o, kr } = this.#okrKr(krId);
+    if (kr.type !== 'milestone') throw new MyraypaError('Petición no válida: Este KR no es un hito', 400);
+    this.okrCalls.push(['verify', krId, verified]);
+    return { ok: true, objective: o };
+  }
+  async okrReview(body) {
+    this.okrCalls.push(['review', null, body]);
+    return { review: { summary: 'Redacción clara.', suggestions: [] } };
+  }
   async okrClosed({ limit = 4 } = {}) {
     const results = this.okr.closed.slice(0, limit);
     return { count: results.length, results };

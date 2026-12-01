@@ -39,7 +39,7 @@ const ids = {
  * OKR (objetivos trimestrales).
  *  - Lectura: ninguna confirmación.
  *  - Escritura (check-in y hito): siempre con confirmación explícita, solo sobre los objetivos que MyRAYPA permite a esa persona,
- *    y queda anotado como hecho por el asistente de voz. No existe ninguna herramienta para aprobar, devolver, cerrar ni crear objetivos.
+ *    y queda anotado como hecho por el asistente de voz. La gestión (crear, aprobar, cerrar…) está en tools-gestion.js.
  *
  * MyRAYPA aplica los permisos del módulo con el usuario que habla:
  * cada persona solo ve sus objetivos (como responsable o colaborador), nunca los de otras.
@@ -82,6 +82,90 @@ export function okrTools(client) {
         'Resultados de los trimestres ya cerrados del usuario: por objetivo, el cumplimiento final y, por KR, la meta y el valor con que cerró. Úsala para "cómo me fue el trimestre pasado" o la evolución entre trimestres. Los marcados como provisionales tenían KR sin dato al cerrar.',
       input: z.object({ limite: z.number().int().min(1).max(12).default(4).describe('Cuántos objetivos cerrados devolver, los más recientes primero') }),
       execute: async ({ limite }) => client.okrClosed({ limit: limite }),
+    }),
+    defineTool({
+      connector,
+      name: 'directorio_okr',
+      risk: 'read',
+      description:
+        'Busca personas de la organización por nombre, correo, cargo o departamento y devuelve su id, su responsable y cuántas personas tienen a su cargo. Úsala SIEMPRE para convertir un nombre ("Marta") en el id que piden las demás herramientas (objetivos_persona, evolucion_okr, equipo_okr, crear/asignar objetivos). Si hay varias coincidencias, pregunta cuál.',
+      input: z.object({ texto: z.string().max(80).optional().describe('Parte del nombre, correo, cargo o departamento. Vacío = todas las personas visibles.') }),
+      execute: async ({ texto }) => client.okrDirectory({ q: texto }),
+    }),
+    defineTool({
+      connector,
+      name: 'equipo_okr',
+      risk: 'read',
+      description:
+        'Estado de los OKR del equipo (las personas que reportan directamente al usuario, o a otra persona de su rama si se indica personaId): por miembro, objetivos por estado, cumplimiento, salud, KR sin actualizar y si su planificación está pendiente de aprobar. Úsala para "cómo va mi equipo", "quién no tiene objetivos" o "qué está pendiente en mi equipo".',
+      input: z.object({ trimestre, personaId: z.string().min(1).optional().describe('Id de la persona cuyo equipo se quiere ver (de directorio_okr). Por defecto, el propio usuario.') }),
+      execute: async ({ trimestre: quarter, personaId }) => client.okrTeam({ quarter, userId: personaId }),
+    }),
+    defineTool({
+      connector,
+      name: 'objetivos_persona',
+      risk: 'read',
+      description:
+        'Objetivos de una persona concreta en un trimestre (como responsable o colaborador), con KR, cumplimiento y salud. Solo funciona con personas de la rama del usuario o si tiene visibilidad global; si no, MyRAYPA lo deniega. El id de la persona sale de directorio_okr.',
+      input: z.object({ personaId: z.string().min(1), trimestre }),
+      execute: async ({ personaId, trimestre: quarter }) => client.okrPersonObjectives(personaId, { quarter }),
+    }),
+    defineTool({
+      connector,
+      name: 'aprobaciones_okr',
+      risk: 'read',
+      description:
+        'Bandeja de aprobaciones: los objetivos que el usuario debe aprobar como responsable directo (N1) o como segundo nivel (N2), con sus KR y metas, y los que ya aprobó. Administración ve además todo lo abierto. Úsala para "qué tengo pendiente de aprobar". El id de cada objetivo sirve para aprobar_objetivo o devolver_objetivo.',
+      input: z.object({ trimestre }),
+      execute: async ({ trimestre: quarter }) => client.okrApprovals({ quarter }),
+    }),
+    defineTool({
+      connector,
+      name: 'panel_okr',
+      risk: 'read',
+      description: 'Panel de OKR del trimestre: mis objetivos y los de mi equipo (incluidos los compartidos), de un vistazo, con estado y cumplimiento. Para el detalle usa detalle_objetivo.',
+      input: z.object({ trimestre }),
+      execute: async ({ trimestre: quarter }) => client.okrPanel({ quarter }),
+    }),
+    defineTool({
+      connector,
+      name: 'resumen_okr',
+      risk: 'read',
+      description: 'Resumen del trimestre de la parte de la organización que el usuario puede ver: adopción (quién tiene objetivos), objetivos por estado, cumplimiento medio, reparto verde/ámbar/rojo y cumplimiento por persona.',
+      input: z.object({ trimestre }),
+      execute: async ({ trimestre: quarter }) => client.okrSummary({ quarter }),
+    }),
+    defineTool({
+      connector,
+      name: 'evolucion_okr',
+      risk: 'read',
+      description: 'Evolución trimestre a trimestre del cumplimiento de una persona (el propio usuario si no se indica), con los objetivos de cada trimestre cerrado. Solo para personas que el usuario puede ver. Rango opcional de trimestres (por defecto los últimos ocho).',
+      input: z.object({ personaId: z.string().min(1).optional(), desde: trimestre, hasta: trimestre }),
+      execute: async ({ personaId, desde, hasta }) => client.okrPersonEvolution(personaId ?? 'me', { from: desde, to: hasta }),
+    }),
+    defineTool({
+      connector,
+      name: 'trimestres_okr',
+      risk: 'read',
+      description: 'Trimestres con objetivos visibles para el usuario (con el número de objetivos) y cuál es el actual.',
+      input: z.object({}),
+      execute: async () => client.okrQuarters(),
+    }),
+    defineTool({
+      connector,
+      name: 'proyectos_okr',
+      risk: 'read',
+      description: 'Proyectos a los que el usuario puede vincular un objetivo (los suyos no archivados). Devuelve id y nombre.',
+      input: z.object({}),
+      execute: async () => client.okrProjects(),
+    }),
+    defineTool({
+      connector,
+      name: 'kpis_okr',
+      risk: 'read',
+      description: 'KPIs activos del BI que se pueden usar en un KR de tipo BI: id, nombre, unidad, sentido y dimensiones por las que se puede filtrar. Úsala antes de crear un KR de tipo BI.',
+      input: z.object({}),
+      execute: async () => client.okrKpis(),
     }),
     defineTool({
       connector,

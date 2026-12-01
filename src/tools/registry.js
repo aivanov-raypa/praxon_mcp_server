@@ -8,8 +8,8 @@ import { z } from 'zod';
  *   write -> modifica datos reales: exige summarize() y confirmacion explicita del usuario.
  *   local -> solo toca datos propios de Praxon (recordatorios, deshacer): se ejecuta sin confirmar y queda auditado.
  *         Nunca se ofrece a la revision automatica (solo ve herramientas read de MyRAYPA y GitHub).
- * Lo irreversible o critico (mergear, desplegar, borrar, produccion) NO se puede registrar:
- * solo se hace desde la mesa.
+ * Lo irreversible o critico (mergear, desplegar, produccion) NO se puede registrar: solo se hace desde la mesa.
+ * Excepcion decidida para OKR: aprobar, cerrar y borrar borradores, siempre con confirmacion reforzada y permisos de MyRAYPA.
  */
 export const RISKS = ['read', 'write', 'local'];
 

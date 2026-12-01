@@ -52,6 +52,21 @@ export const ROUTES = {
   okrObjective: (id) => `/assistant/okr/objectives/${encodeURIComponent(id)}`,
   okrPlanning: () => '/assistant/okr/planning',
   okrClosed: () => '/assistant/okr/results/closed',
+  okrDirectory: () => '/assistant/okr/directory',
+  okrTeam: () => '/assistant/okr/team',
+  okrPersonObjectives: (id) => `/assistant/okr/people/${encodeURIComponent(id)}/objectives`,
+  okrPersonEvolution: (id) => `/assistant/okr/people/${encodeURIComponent(id)}/evolution`,
+  okrApprovals: () => '/assistant/okr/approvals',
+  okrPanel: () => '/assistant/okr/panel',
+  okrSummary: () => '/assistant/okr/summary',
+  okrQuarters: () => '/assistant/okr/quarters',
+  okrProjects: () => '/assistant/okr/projects',
+  okrKpis: () => '/assistant/okr/kpis',
+  okrObjectivesBase: () => '/assistant/okr/objectives',
+  okrObjectiveAction: (id, action) => `/assistant/okr/objectives/${encodeURIComponent(id)}/${action}`,
+  okrReview: () => '/assistant/okr/review',
+  okrDeleteCheckin: (krId, period) => `/assistant/okr/krs/${encodeURIComponent(krId)}/checkins/${encodeURIComponent(period)}`,
+  okrVerify: (krId) => `/assistant/okr/krs/${encodeURIComponent(krId)}/verify`,
   okrCheckin: (krId) => `/assistant/okr/krs/${encodeURIComponent(krId)}/checkin`,
   okrMilestone: (krId) => `/assistant/okr/krs/${encodeURIComponent(krId)}/milestone`,
   deviceRedeem: () => '/assistant/devices/redeem',
@@ -143,6 +158,73 @@ export class HttpMyraypaClient {
   }
   okrClosed({ limit } = {}) {
     return this.#request('GET', ROUTES.okrClosed(), { query: { limit } });
+  }
+  okrDirectory({ q } = {}) {
+    return this.#request('GET', ROUTES.okrDirectory(), { query: { q } });
+  }
+  okrTeam({ quarter, userId } = {}) {
+    return this.#request('GET', ROUTES.okrTeam(), { query: { quarter, userId } });
+  }
+  okrPersonObjectives(userId, { quarter } = {}) {
+    return this.#request('GET', ROUTES.okrPersonObjectives(userId), { query: { quarter } });
+  }
+  okrPersonEvolution(userId, { from, to } = {}) {
+    return this.#request('GET', ROUTES.okrPersonEvolution(userId), { query: { from, to } });
+  }
+  okrApprovals({ quarter } = {}) {
+    return this.#request('GET', ROUTES.okrApprovals(), { query: { quarter } });
+  }
+  okrPanel({ quarter } = {}) {
+    return this.#request('GET', ROUTES.okrPanel(), { query: { quarter } });
+  }
+  okrSummary({ quarter } = {}) {
+    return this.#request('GET', ROUTES.okrSummary(), { query: { quarter } });
+  }
+  okrQuarters() {
+    return this.#request('GET', ROUTES.okrQuarters());
+  }
+  okrProjects() {
+    return this.#request('GET', ROUTES.okrProjects());
+  }
+  okrKpis() {
+    return this.#request('GET', ROUTES.okrKpis());
+  }
+  /** Escrituras de OKR: MyRAYPA decide por objetivo si la persona puede (propietario, aprobadores, ventana de planificación). */
+  okrCreate(body) {
+    return this.#request('POST', ROUTES.okrObjectivesBase(), { body });
+  }
+  okrUpdate(id, body) {
+    return this.#request('PATCH', ROUTES.okrObjective(id), { body });
+  }
+  okrDelete(id) {
+    return this.#request('DELETE', ROUTES.okrObjective(id));
+  }
+  okrAssign(id, body) {
+    return this.#request('POST', ROUTES.okrObjectiveAction(id, 'assign'), { body });
+  }
+  okrSetProject(id, projectId) {
+    return this.#request('PUT', ROUTES.okrObjectiveAction(id, 'project'), { body: { projectId } });
+  }
+  okrApprove(id, body = {}) {
+    return this.#request('POST', ROUTES.okrObjectiveAction(id, 'approve'), { body });
+  }
+  okrReturn(id, body) {
+    return this.#request('POST', ROUTES.okrObjectiveAction(id, 'return'), { body });
+  }
+  okrClose(id, body = {}) {
+    return this.#request('POST', ROUTES.okrObjectiveAction(id, 'close'), { body });
+  }
+  okrRollover(id, body = {}) {
+    return this.#request('POST', ROUTES.okrObjectiveAction(id, 'rollover'), { body });
+  }
+  okrDeleteCheckin(krId, period) {
+    return this.#request('DELETE', ROUTES.okrDeleteCheckin(krId, period));
+  }
+  okrVerify(krId, verified) {
+    return this.#request('PUT', ROUTES.okrVerify(krId), { body: { verified } });
+  }
+  okrReview(body) {
+    return this.#request('POST', ROUTES.okrReview(), { body });
   }
   /** Check-in mensual de un KR: { period, value?, forecastStatus?, comment?, nextAction? }. */
   okrCheckin(krId, body) {
