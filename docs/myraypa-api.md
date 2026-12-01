@@ -183,6 +183,10 @@ Si falta alguna, la pasarela responde 503 y Praxon no admite conexiones web. Si 
 
 **Orden de despliegue**: MyRAYPA primero (permiso, ruta `/users/verify`, pasarela), después Praxon. Para usar el chat se concede "Praxon web" a cada persona.
 
+### Historial del chat web
+
+El chat web guarda lo que la persona ve en pantalla (sus mensajes, las respuestas, las tarjetas y «Confirmado/Cancelado») en MyRAYPA, colección `PraxonWebMessage`: privado de cada persona, caduca solo a los 90 días (TTL) y con tope de 2000 mensajes por persona. Rutas `/api/assistant-web/history` con cookie de sesión y permiso «Praxon web»: `GET ?before=&limit=` (50 como máximo, de más reciente a más antiguo, con `hasMore`), `POST` (lote de hasta 20 entradas validadas) y `DELETE` (vacía el suyo). No es el contexto del modelo: Praxon sigue recordando solo los últimos `MAX_HISTORY_MESSAGES` (40) mientras la sesión viva en memoria, y el navegador recuerda el id de sesión para retomarla tras recargar.
+
 ## Acceso al código (`codigo`)
 
 `GET /assistant/projects` incluye `codigo` (booleano) por proyecto. El conector `github` solo consulta el repositorio de un proyecto si tiene `repo` y `codigo !== false`; el modelo indica el proyecto, nunca el repositorio. En MyRAYPA se controla con `aiAssistant.codeAccess` (por proyecto, valor por defecto `true`) y los valores por defecto globales en Configuración › Asistente de voz (`/api/assistant-admin/defaults`).
