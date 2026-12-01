@@ -48,8 +48,15 @@ export const ROUTES = {
   projectReport: (id) => `/assistant/projects/${id}/informe`,
   workload: () => '/assistant/informes/carga',
   hoursReport: () => '/assistant/informes/horas',
+  okrObjectives: () => '/assistant/okr/objectives',
+  okrObjective: (id) => `/assistant/okr/objectives/${encodeURIComponent(id)}`,
+  okrPlanning: () => '/assistant/okr/planning',
+  okrClosed: () => '/assistant/okr/results/closed',
+  okrCheckin: (krId) => `/assistant/okr/krs/${encodeURIComponent(krId)}/checkin`,
+  okrMilestone: (krId) => `/assistant/okr/krs/${encodeURIComponent(krId)}/milestone`,
   deviceRedeem: () => '/assistant/devices/redeem',
   deviceVerify: () => '/assistant/devices/verify',
+  userVerify: () => '/assistant/users/verify',
   devicesMine: () => '/assistant/devices/mine',
   deviceRevoke: (id) => `/assistant/devices/${encodeURIComponent(id)}/revoke`,
 };
@@ -99,9 +106,13 @@ export class HttpMyraypaClient {
   redeemDevice(code, deviceName) {
     return this.#request('POST', ROUTES.deviceRedeem(), { body: { code, deviceName } });
   }
-  /** Comprueba un token de dispositivo: { ok, email, username, deviceId } o { ok:false }. */
+  /** Comprueba un token de dispositivo: { ok, email, username, deviceId, groups } o { ok:false }. */
   verifyDevice(token) {
     return this.#request('POST', ROUTES.deviceVerify(), { body: { token } });
+  }
+  /** Pasarela web: ¿puede esta persona usar Praxon desde la web y con qué grupos? { ok, email, username, groups, webEnabled } o { ok:false }. */
+  verifyUser(email) {
+    return this.#request('POST', ROUTES.userVerify(), { body: { email } });
   }
   /** Dispositivos activos del usuario que actúa: { devices:[{id,name,createdAt,lastSeenAt}] }. */
   listMyDevices() {
@@ -119,6 +130,27 @@ export class HttpMyraypaClient {
   }
   getTicket(id) {
     return this.#request('GET', ROUTES.ticket(id));
+  }
+  /** OKR (solo lectura). MyRAYPA aplica los permisos del módulo con el usuario que actúa. */
+  okrObjectives({ quarter } = {}) {
+    return this.#request('GET', ROUTES.okrObjectives(), { query: { quarter } });
+  }
+  okrObjective(id) {
+    return this.#request('GET', ROUTES.okrObjective(id));
+  }
+  okrPlanning({ quarter } = {}) {
+    return this.#request('GET', ROUTES.okrPlanning(), { query: { quarter } });
+  }
+  okrClosed({ limit } = {}) {
+    return this.#request('GET', ROUTES.okrClosed(), { query: { limit } });
+  }
+  /** Check-in mensual de un KR: { period, value?, forecastStatus?, comment?, nextAction? }. */
+  okrCheckin(krId, body) {
+    return this.#request('PUT', ROUTES.okrCheckin(krId), { body });
+  }
+  /** Marca o reabre un hito: { done, evidence? }. */
+  okrMilestone(krId, body) {
+    return this.#request('PUT', ROUTES.okrMilestone(krId), { body });
   }
   projectSummary(proyectoId) {
     return this.#request('GET', ROUTES.summary(proyectoId));

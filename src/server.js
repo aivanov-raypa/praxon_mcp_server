@@ -6,6 +6,10 @@ import { SessionStore } from './session.js';
 import { isLoopback, pairPage } from './pairing.js';
 import { DeviceAuth, RateLimiter } from './auth.js';
 import { runAsUser } from './identity.js';
+import { hasGroup } from './tools/groups.js';
+
+/** Mensajes que acepta una conexión web (pasarela de MyRAYPA). */
+const WEB_MESSAGES = new Set(['user_text', 'confirm', 'cancel']);
 
 const SESSION_MAX_IDLE_MS = 12 * 60 * 60 * 1000;
 
@@ -115,8 +119,14 @@ export function createServer({
       const ip = info.req.socket.remoteAddress ?? '?';
       if (authLimiter.blocked(ip)) return done(false, 429, 'Too Many Requests');
       auth
-        .authenticate(info.req.headers.authorization)
+        .authenticate(info.req.headers.authorization, { gatewayUser: info.req.headers['x-praxon-user'] })
         .then((identity) => {
+          // Pasarela web legítima, pero esa persona no tiene acceso: 403 y NO cuenta como intento fallido
+          // (todas las conexiones web llegan desde la IP de MyRAYPA: bloquearla dejaría sin chat a todos).
+          if (identity?.denied) {
+            log({ event: 'gateway_denied', remote: ip });
+            return done(false, 403, 'Forbidden');
+          }
           info.req.praxonIdentity = identity;
           if (!identity) {
             authLimiter.take(ip);
@@ -131,8 +141,9 @@ export function createServer({
     },
   });
 
+  // Los avisos generales (revisión automática, agentes) son del equipo técnico: nunca llegan a las conexiones web de otras personas.
   const broadcast = (msg) => {
-    for (const client of wss.clients) if (client.readyState === client.OPEN) client.send(JSON.stringify(msg));
+    for (const client of wss.clients) if (client.readyState === client.OPEN && client.identity?.kind !== 'gateway') client.send(JSON.stringify(msg));
   };
 
   async function handleProposals(msg, emit, broadcast, identity) {
@@ -170,6 +181,7 @@ export function createServer({
 
   /** Quién puede fusionar o pedir cambios: MERGE_ALLOWED_USERS (correos). Vacío = cualquier dispositivo emparejado; el token compartido nunca. */
   function canApprove(identity) {
+    if (identity.kind === 'gateway' && !hasGroup(identity, 'agentes')) return false;
     const list = config.MERGE_ALLOWED_USERS ?? [];
     if (!list.length) return identity.kind !== 'legacy' || Boolean(config.ALLOW_LEGACY_TOKEN);
     return Boolean(identity.email) && list.includes(identity.email.toLowerCase());
@@ -192,7 +204,10 @@ export function createServer({
   }
 
   async function handleAgents(msg, emit, identity) {
-    if (!agents) {
+    if (!hasGroup(identity, 'agentes')) {
+      log({ event: 'agents_denied', type: msg.type, user: identity.user, deviceId: identity.deviceId });
+      emit({ type: 'error', message: 'Tu usuario no tiene acceso al seguimiento de agentes.' });
+    } else if (!agents) {
       emit({ type: 'error', message: 'El seguimiento de agentes no está configurado (falta GITHUB_READ_TOKEN).' });
     } else if (msg.type === 'agents_list') {
       emit({
@@ -229,6 +244,24 @@ export function createServer({
 
   const log = (event) => audit.record(event).catch((err) => console.error('[auditoria]', err.message));
 
+  /** Revalida contra MyRAYPA las conexiones de dispositivo y de pasarela: cierra las revocadas y renueva los grupos de las demás. */
+  async function reverifyConnections() {
+    await Promise.all([...wss.clients].map(async (ws) => {
+      if (ws.identity?.kind !== 'device' && ws.identity?.kind !== 'gateway') return;
+      try {
+        const id = await (ws.identity.kind === 'gateway' ? auth.verifyUser(ws.identity.email, { fresh: true }) : auth.verify(ws.identity.token, { fresh: true }));
+        if (!id) {
+          log({ event: ws.identity.kind === 'gateway' ? 'gateway_revoked' : 'device_revoked', deviceId: ws.identity.deviceId, user: ws.identity.user });
+          ws.close(4401, 'revoked');
+        } else {
+          ws.identity.groups = id.groups; // mismo objeto que usan los manejadores: el cambio vale desde el siguiente mensaje
+        }
+      } catch {
+        /* si MyRAYPA no responde se mantiene la conexión y se reintenta */
+      }
+    }));
+  }
+
   wss.on('connection', (ws, req) => {
     ws.isAlive = true;
     ws.on('pong', () => {
@@ -249,7 +282,7 @@ export function createServer({
     };
     emit({ type: 'capabilities', stt: Boolean(stt), voice: Boolean(voice) });
     Promise.resolve(onConnection?.(identity, emit)).catch((err) => console.error('[conexion]', err.message));
-    log({ event: 'connection_open', user: identity.user, deviceId: identity.deviceId, remote: req.socket.remoteAddress });
+    log({ event: 'connection_open', user: identity.user, kind: identity.kind, deviceId: identity.deviceId, remote: req.socket.remoteAddress });
 
     ws.on('message', (raw, isBinary) => {
       if (isBinary) {
@@ -263,6 +296,17 @@ export function createServer({
       } catch {
         emit({ type: 'error', message: 'Mensaje no válido.' });
         return;
+      }
+      // Desde la web solo hay conversación de texto: nada de paneles, agentes, revisión automática, consumos, dictado ni voz.
+      if (identity.kind === 'gateway') {
+        if (!WEB_MESSAGES.has(msg.type)) {
+          emit({ type: 'error', message: 'Esa función no está disponible desde la web.' });
+          return;
+        }
+        if (msg.type === 'user_text') {
+          delete msg.audio;
+          if (!hasGroup(identity, 'agentes')) delete msg.contexto; // el contexto de pull request abre datos de agentes
+        }
       }
       if (msg.type === 'stt_start' || msg.type === 'stt_stop' || msg.type === 'stt_cancel') {
         if (msg.type === 'stt_cancel') {
@@ -333,6 +377,7 @@ export function createServer({
       }
       const session = sessions.get(msg.sessionId, identity.user, identity.key, identity.email);
       session.connection = ws;
+      session.groups = identity.groups ?? null; // MyRAYPA los renueva en cada reverificación (ws.identity)
       bound.add(session);
 
       let work;
@@ -377,16 +422,8 @@ export function createServer({
       }
     }, 30_000),
     setInterval(() => sessions.sweep(SESSION_MAX_IDLE_MS), 10 * 60 * 1000),
-    // Un dispositivo revocado en MyRAYPA pierde la conexión en cuanto se detecta.
-    setInterval(() => {
-      for (const ws of wss.clients) {
-        if (ws.identity?.kind !== 'device') continue;
-        auth
-          .verify(ws.identity.token, { fresh: true })
-          .then((id) => id || (log({ event: 'device_revoked', deviceId: ws.identity.deviceId }), ws.close(4401, 'revoked')))
-          .catch(() => {}); // si MyRAYPA no responde se mantiene la conexión y se reintenta
-      }
-    }, REVERIFY_MS),
+    // Un dispositivo revocado, o una persona a la que se quita el acceso web, pierde la conexión en cuanto se detecta.
+    setInterval(() => void reverifyConnections(), REVERIFY_MS),
   ];
   timers.forEach((t) => t.unref());
 
@@ -396,6 +433,7 @@ export function createServer({
     sessions,
     broadcast,
     canApprove,
+    reverify: reverifyConnections,
     /** Conexiones abiertas ahora: [{user, deviceId}]. */
     connections: () => [...wss.clients].filter((ws) => ws.readyState === ws.OPEN && ws.identity).map((ws) => ({ user: ws.identity.user, deviceId: ws.identity.deviceId })),
     /** Envía un mensaje a las conexiones de un usuario (correo, o nombre si no tiene). Devuelve a cuántas llegó. */

@@ -10,6 +10,8 @@ export class Session {
     /** Turno en curso, para poder interrumpirlo. */
     this.currentTurn = null;
     this.connection = null;
+    /** Grupos de herramientas de quien habla (los fija el servidor en cada mensaje desde su identidad). Sin ellos, solo `base`. */
+    this.groups = null;
     this.lastSeen = Date.now();
     this.#lock = Promise.resolve();
   }

@@ -119,6 +119,27 @@ Los móviles se emparejan desde MyRAYPA (Configuración > Asistente de voz > Dis
 1. El administrador pulsa "Emparejar un móvil": MyRAYPA genera un código de 8 caracteres de un solo uso (caduca a los 5 minutos, se guarda su hash) y lo muestra como QR `praxon://pair?v=2&u=<wss://…/ws>&c=<código>`.
 2. La app escanea el QR y hace `POST <servidor Praxon>/pair/redeem {code, deviceName}` (límite de 10 intentos por IP cada 10 minutos). El servidor Praxon lo canjea en MyRAYPA con su credencial de servicio y devuelve a la app un token propio (`pxd_…`). MyRAYPA solo guarda su hash.
 3. En cada conexión el servidor Praxon verifica el token en MyRAYPA (`POST /api/assistant/devices/verify`, caché de 60 s) y actúa como el usuario del dispositivo: las llamadas a la API llevan `X-Assistant-User: <email>`. MyRAYPA solo lo acepta si ese usuario tiene un dispositivo activo.
+
+### Permisos por grupos de herramientas
+
+Quien tiene un dispositivo emparejado no tiene por ello todas las herramientas. `verify` devuelve además `groups` y cada herramienta pertenece a un grupo (`src/tools/groups.js`):
+
+| Grupo | Qué cubre | Quién lo tiene |
+|---|---|---|
+| `base` | recordatorios, notas, hora, pantalla, deshacer | cualquiera con dispositivo |
+| `tickets` | tickets, proyectos, roadmaps, informes, propuestas | cualquiera con dispositivo |
+| `agentes` | lanzar agentes, seguimiento, código, commits y PR | solo por concesión de un administrador |
+| `google` | agenda y correo | solo por concesión de un administrador |
+| `okr-consulta` | consultar los objetivos trimestrales (OKR) propios | derivado: acceso de la persona al módulo OKR (no se asigna a mano) |
+| `okr-escritura` | check-in mensual y hitos de OKR, con confirmación | derivado igual; qué objetivos puede tocar lo decide el servicio de OKR |
+
+- MyRAYPA los guarda en `AssistantAccess` y se asignan en Configuración › Asistente de voz › Permisos por persona (`GET/PUT /api/assistant-admin/access`).
+- Praxon solo ofrece al modelo las herramientas de los grupos de la sesión, y las comprueba otra vez al ejecutar y al confirmar. Un cambio de permisos vale en menos de un minuto (reverificación cada 60 s).
+- MyRAYPA los vuelve a exigir en `/api/assistant`: `tickets` para `/projects`, `/tickets`, `/roadmaps` e `/informes`, y `agentes` para `/agent-runs`. La credencial de servicio sin `X-Assistant-User` (revisión automática, callback del workflow) tiene acceso completo.
+- Una herramienta que no figure en la tabla de Praxon se trata como `agentes`. Si `verify` no trae `groups` (MyRAYPA antiguo) se aplica solo `base` y `tickets`.
+- OKR (solo lectura): `GET /api/assistant/okr/objectives?quarter=`, `/okr/objectives/:id`, `/okr/planning?quarter=` y `/okr/results/closed?limit=`. Exigen el grupo `okr-consulta`, vuelven a comprobar el acceso al módulo y usan los servicios de OKR con el contexto de la persona (visibilidad N1/N2, rama y administración como en la web). Las respuestas son compactas: porcentajes, salud en español y textos acotados. Herramientas de Praxon: `okr_mis_objetivos`, `okr_detalle_objetivo`, `okr_estado_planificacion` y `okr_resultados_cierre`. La revisión automática no las ve.
+- OKR (escritura acotada): `PUT /api/assistant/okr/krs/:id/checkin` (`period` AAAA-MM por defecto el mes en curso, `value`, `forecastStatus` on_track/at_risk/off_track, `forecastPct`, `comment` ≤500, `nextAction` ≤300; al menos un dato) y `PUT /api/assistant/okr/krs/:id/milestone` (`done`, `evidence` ≤300). Exigen `okr-escritura` y reutilizan `review.saveCheckin` / `review.setMilestone` con el contexto de la persona: objetivo aprobado, mes ya iniciado, valor solo en KR manuales y permiso por objetivo como en la web. El autor queda como «<nombre> (asistente de voz)». Herramientas de Praxon: `okr_registrar_checkin` y `okr_marcar_hito`, siempre con confirmación (el resumen nombra KR, objetivo, mes y datos, y se rechaza antes de preguntar lo que MyRAYPA no admitiría). No existen herramientas para crear, editar, aprobar, devolver ni cerrar objetivos.
+- Despliegue: actualiza MyRAYPA antes que Praxon. Mientras no se asignen permisos, nadie salvo los correos de `ASSISTANT_FULL_ACCESS_EMAILS` (variable de MyRAYPA, separados por comas) tiene `agentes` ni `google`: ponte ahí tú al desplegar para no perderlos.
 4. Panel Móviles de la app: `GET /api/assistant/devices/mine` lista los dispositivos activos del usuario que actúa y `POST /api/assistant/devices/:id/revoke` revoca uno. Ambos solo ven y tocan los dispositivos de ese usuario; si el id es de otro, responde 404.
 5. Revocar un dispositivo en MyRAYPA corta su conexión en menos de un minuto.
 
@@ -131,6 +152,33 @@ Variables de entorno:
 
 Limitaciones conocidas: las propuestas de la revisión automática se calculan y se ejecutan como el usuario de servicio (`ASSISTANT_USER_EMAIL`), no por usuario; cualquier móvil emparejado las ve y puede aprobarlas. El emparejamiento está limitado a administradores porque la autorización del asistente es por proyecto habilitado, no por pertenencia al proyecto.
 
+
+### Praxon desde la web de MyRAYPA (chat de texto)
+
+Las personas no emparejan ningún dispositivo: abren el chat desde el icono de Praxon de la barra superior de MyRAYPA.
+
+```
+navegador ──WS + cookie de sesión──▶ MyRAYPA /api/assistant/ws ──WS + GATEWAY_TOKEN + X-Praxon-User──▶ Praxon /ws
+```
+
+- **Permiso**: "Praxon web" por persona (Configuración › Asistente de voz › Permisos por persona). Sin él no se muestra el icono, no se descarga el código del chat ni se abre ninguna conexión (el flag `praxonWeb` viaja en la sesión que ya se carga). Bloqueados y clientes nunca; los correos de `ASSISTANT_FULL_ACCESS_EMAILS` siempre.
+- **Pasarela de MyRAYPA** (`libs/assistantWebGateway.js`, sin dependencias nuevas): comprueba el origen de la página (los del CORS + `ASSISTANT_WS_ORIGINS`), la cookie JWT y el permiso; máximo 3 conexiones por persona y 8 h por conexión; cada minuto revalida (bloqueo o permiso retirado corta la conexión). La cookie no se reenvía a Praxon.
+- **Praxon** (`GATEWAY_TOKEN`, mínimo 32 caracteres): con ese secreto y `X-Praxon-User` pregunta a `POST /assistant/users/verify {email}` (credencial de servicio) y recibe `{ ok, email, username, groups, webEnabled }`. Identidad `gateway`, clave `web:<correo>`. Un secreto válido sin acceso responde 403 y no cuenta en el limitador por IP (todo el tráfico web llega desde la IP de MyRAYPA); un secreto inválido, 401.
+- **Aislamiento**: desde la web solo se aceptan `user_text`, `confirm` y `cancel`; se descarta el audio y el contexto de PR (salvo grupo `agentes`); las difusiones (`broadcast`) no llegan a clientes web; notas globales, propuestas y revisión automática solo con `agentes`; `canApprove` es falso sin `agentes`.
+- `assistantAuth` acepta `X-Assistant-User` de una persona con dispositivo activo **o** acceso web.
+
+Variables de entorno:
+
+| Dónde | Variable | Para qué |
+|---|---|---|
+| MyRAYPA | `ASSISTANT_GATEWAY_TOKEN` (≥32) | secreto de la pasarela hacia Praxon; el mismo valor que `GATEWAY_TOKEN` en Praxon |
+| MyRAYPA | `ASSISTANT_WS_URL` | URL del WebSocket de Praxon, p. ej. `ws://praxon:8080/ws` |
+| MyRAYPA | `ASSISTANT_WS_ORIGINS` (opcional) | orígenes extra permitidos, separados por comas |
+| Praxon | `GATEWAY_TOKEN` (≥32) | activa la entrada de la pasarela |
+
+Si falta alguna, la pasarela responde 503 y Praxon no admite conexiones web. Si el proxy inverso de MyRAYPA no reenvía WebSocket, hay que habilitar la actualización de `Upgrade` en `/api/assistant/ws`.
+
+**Orden de despliegue**: MyRAYPA primero (permiso, ruta `/users/verify`, pasarela), después Praxon. Para usar el chat se concede "Praxon web" a cada persona.
 
 ## Acceso al código (`codigo`)
 

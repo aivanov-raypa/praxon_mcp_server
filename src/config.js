@@ -8,6 +8,9 @@ const schema = z
     // Token compartido de desarrollo: DESACTIVADO por defecto. Los móviles se emparejan desde MyRAYPA (token por dispositivo, revocable).
     ALLOW_LEGACY_TOKEN: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
     PRAXON_USER: z.string().min(1).default('desconocido'),
+    // Pasarela web: MyRAYPA reenvía aquí el chat del navegador con este secreto y el correo de quien habla (cabecera X-Praxon-User).
+    // Sin definir, la pasarela está desactivada. Debe ser el mismo valor que ASSISTANT_GATEWAY_TOKEN en MyRAYPA.
+    GATEWAY_TOKEN: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(32, 'GATEWAY_TOKEN debe tener al menos 32 caracteres').optional()),
     PRAXON_PUBLIC_URL: z.string().regex(/^wss?:\/\/.+/, 'debe empezar por ws:// o wss://').optional(),
     ASSISTANT_NAME: z.string().min(1).default('Praxon'),
 

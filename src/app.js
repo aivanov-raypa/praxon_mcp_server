@@ -1,8 +1,10 @@
 import { JsonlAudit } from './audit/log.js';
 import { buildSystemPrompt } from './prompts.js';
+import { hasGroup } from './tools/groups.js';
 import { HttpMyraypaClient } from './connectors/myraypa/client.js';
 import { FakeMyraypa } from './connectors/myraypa/fake.js';
 import { createMyraypaConnector } from './connectors/myraypa/index.js';
+import { createOkrConnector } from './connectors/okr/index.js';
 import { FakeGithub, HttpGithub } from './integrations/github.js';
 import { HttpGithubReader } from './integrations/github-read.js';
 import { createGithubConnector } from './connectors/github/index.js';
@@ -97,6 +99,7 @@ export function createApp(config, overrides = {}) {
   // con las mismas reglas de riesgo, confirmacion y auditoria.
   const toolControl = overrides.toolControl ?? new ToolControl(config.TOOLS_DISABLED_PATH);
   const registry = new ToolRegistry().setControl(toolControl).registerConnector(createMyraypaConnector({ client: myraypa, github, config }));
+  registry.registerConnector(createOkrConnector({ client: myraypa }));
   if (githubReader) registry.registerConnector(createGithubConnector({ client: myraypa, reader: githubReader }));
   // Google (calendario y correo): solo lectura y solo para GOOGLE_OWNER_EMAIL. Nunca se ofrece a la revisión automática.
   const google =
@@ -132,7 +135,7 @@ export function createApp(config, overrides = {}) {
     // La continuidad se fija al empezar la sesión: cambiar el prompt a mitad de conversación invalidaría la caché y el razonamiento previo.
     systemPrompt: (session) => {
       if (session.continuidad === undefined) session.continuidad = config.CONTINUITY_ENABLED ? continuity.render(session.email ?? session.user, { excludeSessionId: session.id }) : null;
-      return buildSystemPrompt({ name: config.ASSISTANT_NAME, user: session.user, contexto: session.contextoPR?.texto, memoria: memory.render(), continuidad: session.continuidad, google: config.GOOGLE_MODE !== 'off' });
+      return buildSystemPrompt({ name: config.ASSISTANT_NAME, user: session.user, contexto: session.contextoPR?.texto, memoria: hasGroup({ groups: session.groups }, 'agentes') ? memory.render() : null, continuidad: session.continuidad, google: config.GOOGLE_MODE !== 'off' && hasGroup({ groups: session.groups }, 'google'), okr: hasGroup({ groups: session.groups }, 'okr-consulta') });
     },
     voice,
     now: overrides.now,
@@ -155,7 +158,7 @@ export function createApp(config, overrides = {}) {
     ? new AgentService({ myraypa, reader: githubReader, merger, dispatcher: github, audit, config, pause, now: overrides.now, onChange: () => { server?.broadcast({ type: 'agents_changed' }); server?.broadcast(triage.view()); } })
     : null;
   const panels = createPanels({ config, pause, budget, google, myraypa, audit, registry, toolControl, triage, agents, reminderStore, memory, context: { count: (owner) => continuity.count(owner), list: (owner) => continuity.list(owner), forget: async (owner) => { const n = await continuity.clear(owner); server.sessions.forget(owner); return n; } }, connections: () => server?.connections() ?? [], isOwner: (identity) => server.canApprove(identity), now: overrides.now });
-  server = createServer({ config, orchestrator, audit, triage, myraypa, auth: overrides.auth, stt, voice, agents, usage, panels, onSessionEnd: (session) => config.CONTINUITY_ENABLED && summarizeSession({ model, config, store: continuity, session, owner: session.email ?? session.user }), onConnection: (identity, emit) => reminders?.flush(identity.email ?? identity.user, emit) });
+  server = createServer({ config, orchestrator, audit, triage, myraypa, auth: overrides.auth, authLimiter: overrides.authLimiter, stt, voice, agents, usage, panels, onSessionEnd: (session) => config.CONTINUITY_ENABLED && summarizeSession({ model, config, store: continuity, session, owner: session.email ?? session.user }), onConnection: (identity, emit) => reminders?.flush(identity.email ?? identity.user, emit) });
   reminders = new ReminderService({ store: reminderStore, deliver: (owner, msg) => server.notify(owner, msg) });
   // Se arranca desde index.js (start); en los tests no se programa nada.
   const scheduler = new TriageScheduler({

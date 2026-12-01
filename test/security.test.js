@@ -29,8 +29,8 @@ async function start(env = {}, { agents = fakeAgents(), authLimiter } = {}) {
   const config = loadConfig({ PRAXON_TOKEN: 'token-largo-123456', PORT: '0', HOST: '127.0.0.1', PRAXON_USER: 'alex', ...env });
   const audit = new MemoryAudit();
   const identities = {
-    maria: { kind: 'device', user: 'maria', email: 'maria@raypa.com', deviceId: 'd1', key: 'device:d1' },
-    pepe: { kind: 'device', user: 'pepe', email: 'pepe@raypa.com', deviceId: 'd2', key: 'device:d2' },
+    maria: { kind: 'device', user: 'maria', email: 'maria@raypa.com', deviceId: 'd1', key: 'device:d1', groups: ['base', 'tickets', 'agentes'] },
+    pepe: { kind: 'device', user: 'pepe', email: 'pepe@raypa.com', deviceId: 'd2', key: 'device:d2', groups: ['base', 'tickets', 'agentes'] },
   };
   const auth = { authenticate: async (h) => identities[String(h ?? '').replace('Bearer ', '')] ?? null };
   server = createServer({ config, orchestrator: {}, audit, agents, auth, authLimiter });

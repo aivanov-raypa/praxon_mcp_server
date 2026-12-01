@@ -54,7 +54,7 @@ function ultimoComentario(tk) {
 export class FakeMyraypa {
   /** Emparejamiento simulado: códigos de un solo uso y dispositivos en memoria. */
   pairingCodes = new Map(); // código -> email
-  devices = new Map(); // token -> { deviceId, email, username, name, revoked }
+  devices = new Map(); // token -> { deviceId, email, username, name, revoked, groups? } (sin groups: todos, como en desarrollo)
   #deviceSeq = 0;
 
   issuePairingCode(email = 'alex@raypa.com', code = 'ABCD2345') {
@@ -73,7 +73,13 @@ export class FakeMyraypa {
   }
   async verifyDevice(token) {
     const d = this.devices.get(token);
-    return d && !d.revoked ? { ok: true, deviceId: d.deviceId, email: d.email, username: d.username } : { ok: false };
+    return d && !d.revoked ? { ok: true, deviceId: d.deviceId, email: d.email, username: d.username, groups: d.groups ?? ['base', 'tickets', 'agentes', 'google'] } : { ok: false };
+  }
+  /** Usuarios con Praxon web habilitado (correo -> { username, groups, webEnabled }). Vacío = nadie. */
+  webUsers = new Map();
+  async verifyUser(email) {
+    const u = this.webUsers.get(String(email ?? '').toLowerCase().trim());
+    return u ? { ok: true, email: String(email).toLowerCase().trim(), username: u.username ?? String(email).split('@')[0], groups: u.groups ?? ['base', 'tickets'], webEnabled: u.webEnabled !== false } : { ok: false };
   }
   async listMyDevices() {
     const me = currentUserEmail();
@@ -187,6 +193,79 @@ export class FakeMyraypa {
       creado: tk.creado ?? null,
       ultimoComentario: ultimoComentario(tk),
     };
+  }
+
+  /** OKR simulados (solo lectura), con la forma compacta que devuelve MyRAYPA. */
+  okr = {
+    quarter: '2027-Q1',
+    objectives: [
+      {
+        id: 'okr1', quarter: '2027-Q1', title: 'Pedidos por Business Line y Revenue Stream en Salesforce', kind: 'independiente', status: 'aprobado', myRole: 'responsable',
+        owner: 'Alex', collaborators: [], achievementPct: 55, health: 'ámbar', approvers: { n1: 'Marta', n2: null }, approvedBy: { n1: 'Marta', n2: null }, needsReview: false, project: null,
+        krs: [
+          { id: 'kr1', title: '100 % de los pedidos con Business Line', type: 'manual', unit: '%', direction: 'increase', baseline: 0, target: 100, current: 60, achievementPct: 60, health: 'ámbar' },
+          { id: 'kr2', title: 'Revenue Stream en el flujo de pedido', type: 'milestone', unit: '', direction: 'increase', baseline: null, target: null, current: 0, achievementPct: 0, health: 'rojo', milestone: { done: false, verified: false } },
+          { id: 'kr3', title: 'FTFR técnico', type: 'bi', unit: '%', direction: 'increase', baseline: 80, target: 95, current: 91, achievementPct: 73.3, health: 'verde', kpi: 'FTFR' },
+        ],
+      },
+      {
+        id: 'okr2', quarter: '2027-Q1', title: 'Nuevo sistema de captación de leads', kind: 'independiente', status: 'pendiente de aprobación del responsable directo', myRole: 'responsable',
+        owner: 'Alex', collaborators: [], achievementPct: null, health: 'sin dato', approvers: { n1: 'Marta', n2: null }, approvedBy: { n1: null, n2: null }, needsReview: false, project: null,
+        krs: [{ id: 'kr4', title: 'Leads cualificados al mes', type: 'manual', unit: '', direction: 'increase', baseline: 0, target: 40, current: null, achievementPct: null, health: 'sin dato' }],
+      },
+    ],
+    closed: [
+      { id: 'okr0', quarter: '2026-Q4', title: 'Cuadros de control operativos', kind: 'independiente', achievementPct: 82, shared: false, provisional: false, corrected: false, closedAt: '2026-12-20', krs: [{ title: 'Cuadros publicados', type: 'manual', unit: 'u', baseline: 0, target: 5, value: 4, achievementPct: 80 }] },
+    ],
+  };
+  #okrQuarter(q) {
+    if (q !== undefined && !/^\d{4}-Q[1-4]$/.test(String(q))) throw new MyraypaError('Petición no válida: Trimestre no válido (usa AAAA-Qn, p. ej. 2027-Q1)', 400);
+    return q ?? this.okr.quarter;
+  }
+  async okrObjectives({ quarter } = {}) {
+    const q = this.#okrQuarter(quarter);
+    const objectives = this.okr.objectives.filter((o) => o.quarter === q);
+    const vals = objectives.map((o) => o.achievementPct).filter((v) => v !== null);
+    return { quarter: q, count: objectives.length, averageAchievementPct: vals.length ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10 : null, objectives };
+  }
+  async okrObjective(id) {
+    const o = this.okr.objectives.find((x) => x.id === id);
+    if (!o) throw new MyraypaError('No encontrado', 404);
+    return { ...o, description: 'Objetivo de ejemplo.', krs: o.krs.map((k) => ({ ...k, monthly: [] })), parent: null, children: [], editions: [], recentLog: [] };
+  }
+  async okrPlanning({ quarter } = {}) {
+    const q = this.#okrQuarter(quarter);
+    const mine = this.okr.objectives.filter((o) => o.quarter === q);
+    return { quarter: q, phase: 'en curso', planningOpen: false, planningWindow: { start: '2027-01-01', end: '2027-01-15' }, planningDays: 15, limits: { maxObjectivesPerPerson: 3, maxKrsPerObjective: 5 }, mine: { total: mine.length, proposal: 0, approved: mine.length, closed: 0 } };
+  }
+  /** Check-in y hito simulados: aplican las mismas reglas básicas que MyRAYPA (aprobado, tipo de KR, mes). */
+  okrCalls = [];
+  #okrKr(krId) {
+    for (const o of this.okr.objectives) {
+      const kr = o.krs.find((k) => k.id === krId);
+      if (kr) return { o, kr };
+    }
+    throw new MyraypaError('No encontrado: KR no encontrado', 404);
+  }
+  async okrCheckin(krId, body = {}) {
+    const { o, kr } = this.#okrKr(krId);
+    if (o.status !== 'aprobado') throw new MyraypaError('No permitido: El objetivo debe estar aprobado para hacer su seguimiento', 403);
+    if (kr.type === 'milestone') throw new MyraypaError('Petición no válida: Los hitos se marcan como cumplidos, no se revisan por meses', 400);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(body.period))) throw new MyraypaError('Petición no válida: El mes debe tener el formato AAAA-MM', 400);
+    if (kr.type === 'manual' && body.value !== undefined) kr.current = body.value;
+    this.okrCalls.push(['checkin', krId, body]);
+    return { ok: true, period: body.period, objective: { ...o, krs: o.krs } };
+  }
+  async okrMilestone(krId, body = {}) {
+    const { o, kr } = this.#okrKr(krId);
+    if (kr.type !== 'milestone') throw new MyraypaError('Petición no válida: Este KR no es un hito', 400);
+    kr.milestone = { done: body.done === true, verified: false };
+    this.okrCalls.push(['milestone', krId, body]);
+    return { ok: true, objective: { ...o, krs: o.krs } };
+  }
+  async okrClosed({ limit = 4 } = {}) {
+    const results = this.okr.closed.slice(0, limit);
+    return { count: results.length, results };
   }
 
   async listProjects() {

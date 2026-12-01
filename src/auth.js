@@ -1,5 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 
+import { GROUPS, cleanGroups } from './tools/groups.js';
+
 const VERIFY_CACHE_MS = 60_000;
 export const DEVICE_PREFIX = 'pxd_';
 
@@ -28,15 +30,38 @@ export class DeviceAuth {
     this.#now = now;
   }
 
-  /** @returns {Promise<null | {kind:'legacy'|'device', user:string, email:string|null, deviceId:string|null, key:string, token?:string}>} */
-  async authenticate(header) {
+  /**
+   * @param {string} header  Authorization
+   * @param {{gatewayUser?: string}} [extra]  gatewayUser: cabecera X-Praxon-User (correo que reenvía la pasarela web de MyRAYPA)
+   * @returns {Promise<null | {denied:true} | {kind:'legacy'|'device'|'gateway', user:string, email:string|null, deviceId:string|null, key:string, groups:string[], token?:string}>}
+   *   null = credencial no válida (cuenta como intento fallido); { denied } = pasarela legítima pero esa persona no tiene acceso web.
+   */
+  async authenticate(header, { gatewayUser } = {}) {
     const token = bearer(header);
     if (!token) return null;
+    if (this.#config.GATEWAY_TOKEN && gatewayUser !== undefined && sameToken(token, this.#config.GATEWAY_TOKEN)) {
+      return (await this.verifyUser(gatewayUser)) ?? { denied: true };
+    }
     if (token.startsWith(DEVICE_PREFIX)) return this.verify(token);
     if (this.#config.ALLOW_LEGACY_TOKEN && sameToken(token, this.#config.PRAXON_TOKEN)) {
-      return { kind: 'legacy', user: this.#config.PRAXON_USER, email: null, deviceId: null, key: 'legacy' };
+      return { kind: 'legacy', user: this.#config.PRAXON_USER, email: null, deviceId: null, key: 'legacy', groups: [...GROUPS] };
     }
     return null;
+  }
+
+  /** Verifica en MyRAYPA que una persona puede usar Praxon desde la web. `fresh` ignora la caché. null si no. Lanza si MyRAYPA no responde. */
+  async verifyUser(emailRaw, { fresh = false } = {}) {
+    const email = String(emailRaw ?? '').toLowerCase().trim();
+    if (!email || email.length > 200 || !email.includes('@')) return null;
+    const cacheKey = `gw:${email}`;
+    const hit = this.#cache.get(cacheKey);
+    if (!fresh && hit && this.#now() - hit.at < VERIFY_CACHE_MS) return hit.identity;
+    const r = await this.#myraypa.verifyUser(email);
+    const identity = r?.ok && r.webEnabled === true
+      ? { kind: 'gateway', user: r.username || r.email, email: r.email, deviceId: null, key: `web:${r.email}`, groups: cleanGroups(r.groups) }
+      : null;
+    this.#cache.set(cacheKey, { at: this.#now(), identity });
+    return identity;
   }
 
   /** Verifica un token de dispositivo. `fresh` ignora la caché (revocaciones). Lanza si MyRAYPA no responde. */
@@ -45,7 +70,7 @@ export class DeviceAuth {
     if (!fresh && hit && this.#now() - hit.at < VERIFY_CACHE_MS) return hit.identity;
     const r = await this.#myraypa.verifyDevice(token);
     const identity = r?.ok
-      ? { kind: 'device', user: r.username || r.email, email: r.email, deviceId: r.deviceId, key: `device:${r.deviceId}`, token }
+      ? { kind: 'device', user: r.username || r.email, email: r.email, deviceId: r.deviceId, key: `device:${r.deviceId}`, token, groups: cleanGroups(r.groups) }
       : null;
     this.#cache.set(token, { at: this.#now(), identity });
     if (this.#cache.size > 500) for (const [k, v] of this.#cache) if (this.#now() - v.at > VERIFY_CACHE_MS) this.#cache.delete(k);

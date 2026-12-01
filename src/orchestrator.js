@@ -4,6 +4,7 @@ import { CONFIRMATION_ERRORS, checkConfirmation, createPending } from './confirm
 import { appendUserText, trimHistory } from './session.js';
 import { MAX_BATCH, resumenDeLote } from './batch.js';
 import { serializeResult, resultText } from './tools/result.js';
+import { canUse } from './tools/groups.js';
 
 const MAX_RESULT_CHARS = 8000;
 
@@ -198,7 +199,7 @@ export class Orchestrator {
         for await (const ev of this.#model.stream({
           system: typeof this.#system === 'function' ? this.#system(session) : this.#system,
           messages: session.history,
-          tools: this.#registry.forModel(),
+          tools: this.#registry.forModel((t) => canUse(session.groups, t)),
           model: this.#config.MODEL_DEFAULT,
           signal: turn.signal,
         })) {
@@ -249,6 +250,11 @@ export class Orchestrator {
       if (this.#registry.isDisabled(tool.name)) {
         await this.#log({ event: 'tool_call', sessionId: session.id, tool: tool.name, ok: false, error: 'herramienta desactivada' });
         results[k] = toolError(tu.id, `La herramienta ${tool.name} está desactivada por el usuario.`);
+        continue;
+      }
+      if (!canUse(session.groups, tool)) {
+        await this.#log({ event: 'tool_call', sessionId: session.id, tool: tool.name, ok: false, error: 'sin permiso para esta herramienta' });
+        results[k] = toolError(tu.id, `Tu usuario no tiene acceso a la herramienta ${tool.name}. No se ha hecho nada.`);
         continue;
       }
       const parsed = tool.input.safeParse(tu.input ?? {});
@@ -360,6 +366,8 @@ export class Orchestrator {
       return toolError(tu.id, this.#pause.message());
     }
     if (this.#registry.isDisabled(tool.name)) return toolError(tu.id, `La herramienta ${tool.name} está desactivada por el usuario. No se ha hecho nada.`);
+    // También en la confirmación: si le quitaron el grupo después de proponer la acción, no se ejecuta.
+    if (!canUse(session.groups, tool)) return toolError(tu.id, `Tu usuario no tiene acceso a la herramienta ${tool.name}. No se ha hecho nada.`);
     const base = { sessionId: session.id, user: session.user, tool: tool.name, risk: tool.risk, args };
     if (tool.risk === 'write') {
       try {

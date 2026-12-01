@@ -31,6 +31,7 @@ describe('control de herramientas', () => {
     const model = stubModel([use('myraypa_listar_proyectos', {})], [{ type: 'text', text: 'Vale.' }]);
     const orch = new Orchestrator({ model, registry: s.registry, audit: s.audit, config, systemPrompt: 'test' });
     const session = new Session('sesion-de-prueba-1', 'alex');
+    session.groups = ['base', 'tickets', 'agentes', 'google'];
     await orch.handleUserText(session, { text: 'lista los proyectos', requestId: 'r1' }, () => {});
     expect(s.audit.of('tool_call').at(-1)).toMatchObject({ ok: false, error: 'herramienta desactivada' });
   });
@@ -42,6 +43,7 @@ describe('control de herramientas', () => {
     const model = stubModel([use('myraypa_actualizar_ticket', { ticketId: '214', prioridad: 'alta' })], [{ type: 'text', text: 'Vale.' }]);
     const orch = new Orchestrator({ model, registry: s.registry, audit: s.audit, config, systemPrompt: 'test' });
     const session = new Session('sesion-de-prueba-1', 'alex');
+    session.groups = ['base', 'tickets', 'agentes', 'google'];
     const out = [];
     await orch.handleUserText(session, { text: 'sube el 214 a alta', requestId: 'r1' }, (m) => out.push(m));
     const req = out.find((m) => m.type === 'confirm_request');
