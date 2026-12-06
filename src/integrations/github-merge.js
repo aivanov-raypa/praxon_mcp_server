@@ -1,7 +1,7 @@
 /**
- * Fusion de pull requests. Es la unica llamada de escritura sobre el codigo y usa un token PROPIO
- * (GITHUB_MERGE_TOKEN, grano fino: Pull requests y Contents en escritura), distinto del de lectura y del que lanza agentes.
- * La fusion va atada al SHA que el usuario ha visto: si la rama cambia despues, GitHub rechaza con 409.
+ * Pull request merging. It is the only write call on the code and uses its OWN token
+ * (GITHUB_MERGE_TOKEN, fine-grained: Pull requests and Contents write), distinct from the read one and the one that launches agents.
+ * The merge is tied to the SHA the user saw: if the branch changes afterwards, GitHub rejects with 409.
  */
 export class GithubMergeError extends Error {}
 
@@ -37,7 +37,7 @@ export class HttpGithubMerger {
     if (!REPO.test(repo ?? '') || !Number.isInteger(number) || !/^[0-9a-f]{40}$/.test(sha ?? '')) {
       throw new GithubMergeError('Datos de fusión no válidos.');
     }
-    // Última barrera: la rama destino se vuelve a leer justo antes de fusionar (alguien pudo cambiarla tras la revisión).
+    //  Last safeguard: the target branch is re-read right before merging (someone may have changed it after the review).
     if (Array.isArray(allowedBases) && !allowedBases.includes('*')) {
       const base = await this.#baseOf(repo, number);
       if (!allowedBases.includes(base)) throw new GithubMergeError(baseNoPermitida(base, allowedBases));
@@ -66,7 +66,7 @@ export class HttpGithubMerger {
     return { fusionado: data.merged !== false, sha: data.sha ?? null };
   }
 
-  /** Cierra un pull request sin fusionarlo (PATCH state=closed). Mismo token que la fusión: Pull requests en escritura. */
+  /** Closes a pull request without merging it (PATCH state=closed). Same token as the merge: Pull requests write. */
   async closePull({ repo, number }) {
     if (!REPO.test(repo ?? '') || !Number.isInteger(number)) throw new GithubMergeError('Datos de cierre no válidos.');
     let res;
@@ -97,7 +97,7 @@ export const baseNoPermitida = (base, permitidas) =>
 export class FakeGithubMerger {
   merged = [];
   failNext = null;
-  /** Rama destino "real" en el momento de fusionar (para probar la comprobación final). Null = no se comprueba. */
+  /** "Real" target branch at merge time (to test the final check). Null = not checked. */
   base = null;
 
   async mergePull(args) {

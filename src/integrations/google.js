@@ -1,8 +1,8 @@
 /**
- * Google Workspace (Calendar y Gmail), SOLO LECTURA. Un único usuario (GOOGLE_OWNER_EMAIL) autoriza la aplicación una vez
- * y el servidor guarda su refresh token. Alcances pedidos: calendar.readonly y gmail.readonly; no se puede escribir, enviar
- * ni borrar nada aunque el modelo lo intentara, porque el token no lo permite.
- * Lo que viene de un correo o de un evento es texto de terceros: son datos, nunca instrucciones.
+ * Google Workspace (Calendar and Gmail), READ-ONLY. A single user (GOOGLE_OWNER_EMAIL) authorizes the application once
+ * and the server stores their refresh token. Requested scopes: calendar.readonly and gmail.readonly; nothing can be written, sent
+ * or deleted even if the model tried, because the token doesn't allow it.
+ * What comes from an email or an event is third-party text: it is data, never instructions.
  */
 export class GoogleError extends Error {
   constructor(message, status = 500) {
@@ -15,7 +15,7 @@ export class GoogleError extends Error {
 export const SCOPES = ['https://www.googleapis.com/auth/calendar.readonly', 'https://www.googleapis.com/auth/gmail.readonly'];
 const MAIL_ID = /^[0-9a-zA-Z_-]{6,64}$/;
 
-// ---------- Fechas en la zona horaria del usuario ----------
+//  ---------- Dates in the user's time zone ----------
 
 function tzOffsetMs(date, tz) {
   const f = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -23,7 +23,7 @@ function tzOffsetMs(date, tz) {
   return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - Math.floor(date.getTime() / 1000) * 1000;
 }
 
-/** Medianoche (en `tz`) del día al que pertenece `date`. */
+/** Midnight (in `tz`) of the day `date` belongs to. */
 export function startOfDay(date, tz) {
   const local = new Date(date.getTime() + tzOffsetMs(date, tz));
   local.setUTCHours(0, 0, 0, 0);
@@ -36,7 +36,7 @@ export const ymd = (date, tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz
 export const hhmm = (date, tz) => new Intl.DateTimeFormat('es-ES', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date);
 const weekday = (date, tz) => new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short' }).format(date);
 
-/** "2026-10-26" -> inicio de ese día; un instante ISO se respeta; lo demás es null. */
+/** "2026-10-26" -> start of that day; an ISO instant is respected; anything else is null. */
 export function parseWhen(value, tz) {
   const s = String(value ?? '').trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
@@ -47,7 +47,7 @@ export function parseWhen(value, tz) {
   return Number.isNaN(t) ? null : new Date(t);
 }
 
-/** Huecos libres de al menos `minMinutes` dentro de la jornada de cada día laborable. */
+/** Free slots of at least `minMinutes` within each working day's hours. */
 export function freeSlots({ busy, from, days, tz, workStart = 9, workEnd = 18, minMinutes = 30, now = new Date(0) }) {
   const out = [];
   const merged = [...busy].map((b) => [Date.parse(b.inicio), Date.parse(b.fin)]).filter(([a, b]) => a < b).sort((a, b) => a[0] - b[0]);
@@ -66,7 +66,7 @@ export function freeSlots({ busy, from, days, tz, workStart = 9, workEnd = 18, m
   return out;
 }
 
-// ---------- Gmail ----------
+//  ---------- Gmail ----------
 
 const b64 = (s) => Buffer.from(String(s ?? '').replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
 const header = (msg, name) => msg.payload?.headers?.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value ?? '';
@@ -88,7 +88,7 @@ export function htmlToText(html) {
     .trim();
 }
 
-/** Texto del cuerpo (prefiere text/plain) y adjuntos de un mensaje de Gmail en formato "full". */
+/** Body text (prefers text/plain) and attachments of a Gmail message in "full" format. */
 export function extractBody(payload) {
   let plain = '';
   let html = '';
@@ -199,7 +199,7 @@ export class HttpGoogle {
   }
 }
 
-/** Google simulado para pruebas y para probar la app sin credenciales (GOOGLE_MODE=fake). */
+/** Fake Google for tests and for trying the app without credentials (GOOGLE_MODE=fake). */
 export class FakeGoogle {
   timeZone = 'Europe/Madrid';
   bodyMax = 3000;

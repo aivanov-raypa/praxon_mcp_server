@@ -1,11 +1,11 @@
 /**
- * Compactado de los resultados de herramientas ANTES de enviarlos al modelo (solo cambia la forma, no el significado):
- *  - quita campos vacíos (null, "", [], {}); false y 0 se conservan porque sí dicen algo;
- *  - acorta fechas ISO (sin segundos ni milisegundos; solo el día si es medianoche UTC);
- *  - convierte HTML a texto plano (el backend ya lo hace con tickets y comentarios; esto cubre lo que se le escape);
- *  - pasa las listas de objetos planos a { columnas, filas }, sin repetir los nombres de los campos en cada elemento;
- *  - recorta textos largos indicando cuánto se ha quitado.
- * Los consumidores internos (revisión automática, agentes...) usan el cliente directamente: esto solo afecta a lo que ve el modelo.
+ * Compacting of tool results BEFORE sending them to the model (only the form changes, not the meaning):
+ *  - removes empty fields (null, "", [], {}); false and 0 are kept because they do say something;
+ *  - shortens ISO dates (no seconds or milliseconds; only the day if it is UTC midnight);
+ *  - converts HTML to plain text (the backend already does it with tickets and comments; this covers whatever slips through);
+ *  - turns lists of flat objects into { columnas, filas }, without repeating the field names in every element;
+ *  - trims long texts indicating how much was removed.
+ * Internal consumers (automatic review, agents...) use the client directly: this only affects what the model sees.
  */
 const FECHA = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/;
 const HTML = /<\/?[a-z][a-z0-9]*(\s[^>]*)?\/?>/i;
@@ -45,7 +45,7 @@ function cadena(s, maxStr) {
 
 const vacio = (v) => v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length) || (esObjeto(v) && !Object.keys(v).length);
 
-/** Objeto con valores escalares o con objetos de un nivel de escalares (se aplanan como "a.b"); null si no es aplanable. */
+/** Object with scalar values or with one-level objects of scalars (flattened as "a.b"); null if not flattenable. */
 function aplanar(o) {
   const out = {};
   for (const [k, v] of Object.entries(o)) {

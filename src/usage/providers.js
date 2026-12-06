@@ -1,10 +1,10 @@
 /**
- * Consumos que dan los propios servicios. Cada proveedor devuelve siempre un objeto con `estado`:
- *   'ok' | 'sin_configurar' | 'error' (con `mensaje`). Nunca lanza: el panel muestra lo que haya.
- * Todos son de solo lectura. ElevenLabs usa la clave que ya existe; GitHub y Anthropic piden credenciales propias y
- * opcionales (token de facturacion de la organizacion y clave de administracion), por eso salen "sin configurar" hasta
- * que se definan. Los formatos de GitHub y Anthropic estan escritos segun su documentacion publica y se leen de forma
- * defensiva: si cambian, el panel lo dice en vez de romperse.
+ * Consumption reported by the services themselves. Each provider always returns an object with `estado`:
+ *   'ok' | 'sin_configurar' | 'error' (with `mensaje`). Never throws: the panel shows whatever there is.
+ * All are read-only. ElevenLabs uses the key that already exists; GitHub and Anthropic ask for their own optional
+ * credentials (organization billing token and admin key), so they show "sin configurar" until
+ * they are defined. The GitHub and Anthropic formats are written according to their public documentation and are read
+ * defensively: if they change, the panel says so instead of breaking.
  */
 const SIN_CONFIGURAR = (mensaje) => ({ estado: 'sin_configurar', mensaje });
 const num = (v) => {
@@ -107,7 +107,7 @@ export function anthropicUsage({ adminKey, fetchImpl = fetch, now = Date.now }) 
       let total = 0;
       const serie = [];
       for (const b of coste.data ?? []) {
-        // La API da el importe en centimos de dolar como texto decimal.
+        //  The API gives the amount in cents of a dollar as a decimal string.
         const dia = (b.results ?? []).reduce((s, r) => s + num(r.amount), 0) / 100;
         total += dia;
         serie.push({ fecha: String(b.starting_at ?? '').slice(0, 10), coste: Math.round(dia * 100) / 100 });

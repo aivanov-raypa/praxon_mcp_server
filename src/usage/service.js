@@ -1,7 +1,7 @@
 /**
- * Panel de consumos: junta los contadores propios de Praxon con lo que informan ElevenLabs, GitHub y Anthropic.
- * Los proveedores externos se consultan como mucho cada `cacheMs` (aunque haya varios moviles mirando) y cada uno
- * falla por separado: si uno no responde, el panel muestra los demas.
+ * Consumption panel: combines Praxon's own counters with what ElevenLabs, GitHub and Anthropic report.
+ * External providers are queried at most every `cacheMs` (even with several phones watching) and each one
+ * fails separately: if one doesn't respond, the panel shows the others.
  */
 export class UsageService {
   #tracker;
@@ -23,7 +23,7 @@ export class UsageService {
     const hit = this.#cache.get(name);
     if (hit && this.#now() - hit.at < this.#cacheMs) return hit.value;
     const value = await fn().catch((err) => ({ estado: 'error', mensaje: err.message }));
-    // Los errores se cachean poco para reintentar pronto sin saturar al servicio.
+    //  Errors are cached briefly so it retries soon without overloading the service.
     this.#cache.set(name, { at: value.estado === 'ok' ? this.#now() : this.#now() - this.#cacheMs + 30_000, value });
     return value;
   }

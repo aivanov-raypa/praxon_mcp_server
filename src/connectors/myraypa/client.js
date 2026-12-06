@@ -1,13 +1,13 @@
 import { MyraypaError } from './errors.js';
-import { currentUserEmail } from '../../identity.js';
+import { currentUserEmail } from '../../engine/identity.js';
 
 /**
- * Cliente de la API HTTP de MyRAYPA. El asistente habla con MyRAYPA SOLO por esta API, con una credencial
- * propia de permisos acotados, nunca directamente con MongoDB. El filtro de proyectos habilitados y el
- * nivel de autonomia por proyecto los aplica la API, no el modelo.
+ * Client for the MyRAYPA HTTP API. The assistant talks to MyRAYPA ONLY through this API, with its own
+ * limited-permission credential, never directly to MongoDB. The enabled-projects filter and the
+ * per-project autonomy level are enforced by the API, not the model.
  *
- * RUTAS: implementadas en raypa-platform (backend/routes/assistant.routes.js, montadas en /api/assistant).
- * Contrato completo en docs/myraypa-api.md. Estan todas aqui.
+ * ROUTES: implemented in raypa-platform (backend/routes/assistant.routes.js, mounted at /api/assistant).
+ * Full contract in docs/myraypa-api.md. All of them are covered here.
  */
 export const ROUTES = {
   projects: () => '/assistant/projects',
@@ -117,23 +117,23 @@ export class HttpMyraypaClient {
     return res.status === 204 ? null : res.json();
   }
 
-  /** Canjea un código de emparejamiento: { token, deviceId, name }. Lanza MyraypaError (400/401) si no es válido. */
+  /** Redeems a pairing code: { token, deviceId, name }. Throws MyraypaError (400/401) if invalid. */
   redeemDevice(code, deviceName) {
     return this.#request('POST', ROUTES.deviceRedeem(), { body: { code, deviceName } });
   }
-  /** Comprueba un token de dispositivo: { ok, email, username, deviceId, groups } o { ok:false }. */
+  /** Checks a device token: { ok, email, username, deviceId, groups } or { ok:false }. */
   verifyDevice(token) {
     return this.#request('POST', ROUTES.deviceVerify(), { body: { token } });
   }
-  /** Pasarela web: ¿puede esta persona usar Praxon desde la web y con qué grupos? { ok, email, username, groups, webEnabled } o { ok:false }. */
+  /** Web gateway: can this person use Praxon from the web, and with which groups? { ok, email, username, groups, webEnabled } or { ok:false }. */
   verifyUser(email) {
     return this.#request('POST', ROUTES.userVerify(), { body: { email } });
   }
-  /** Dispositivos activos del usuario que actúa: { devices:[{id,name,createdAt,lastSeenAt}] }. */
+  /** Active devices of the acting user: { devices:[{id,name,createdAt,lastSeenAt}] }. */
   listMyDevices() {
     return this.#request('GET', ROUTES.devicesMine());
   }
-  /** Revoca un dispositivo del propio usuario. */
+  /** Revokes one of the user's own devices. */
   revokeMyDevice(id) {
     return this.#request('POST', ROUTES.deviceRevoke(id));
   }
@@ -146,7 +146,7 @@ export class HttpMyraypaClient {
   getTicket(id) {
     return this.#request('GET', ROUTES.ticket(id));
   }
-  /** OKR (solo lectura). MyRAYPA aplica los permisos del módulo con el usuario que actúa. */
+  /** OKR (read-only). MyRAYPA applies the module permissions as the acting user. */
   okrObjectives({ quarter } = {}) {
     return this.#request('GET', ROUTES.okrObjectives(), { query: { quarter } });
   }
@@ -189,7 +189,7 @@ export class HttpMyraypaClient {
   okrKpis() {
     return this.#request('GET', ROUTES.okrKpis());
   }
-  /** Escrituras de OKR: MyRAYPA decide por objetivo si la persona puede (propietario, aprobadores, ventana de planificación). */
+  /** OKR writes: MyRAYPA decides per objective whether the person may (owner, approvers, planning window). */
   okrCreate(body) {
     return this.#request('POST', ROUTES.okrObjectivesBase(), { body });
   }
@@ -226,18 +226,18 @@ export class HttpMyraypaClient {
   okrReview(body) {
     return this.#request('POST', ROUTES.okrReview(), { body });
   }
-  /** Check-in mensual de un KR: { period, value?, forecastStatus?, comment?, nextAction? }. */
+  /** Monthly check-in of a KR: { period, value?, forecastStatus?, comment?, nextAction? }. */
   okrCheckin(krId, body) {
     return this.#request('PUT', ROUTES.okrCheckin(krId), { body });
   }
-  /** Marca o reabre un hito: { done, evidence? }. */
+  /** Marks or reopens a milestone: { done, evidence? }. */
   okrMilestone(krId, body) {
     return this.#request('PUT', ROUTES.okrMilestone(krId), { body });
   }
   projectSummary(proyectoId) {
     return this.#request('GET', ROUTES.summary(proyectoId));
   }
-  /** Sube un documento (Buffer) al ticket, o a un comentario nuevo del ticket. */
+  /** Uploads a document (Buffer) to the ticket, or to a new comment on the ticket. */
   attachDocument(id, { nombre, buffer, destino = 'ticket', comentario }, origin) {
     return this.#request('POST', ROUTES.ticketDocuments(id), { body: { nombre, contenidoBase64: buffer.toString('base64'), destino, ...(comentario && { comentario }), origin }, timeoutMs: 60_000 });
   }
@@ -260,7 +260,7 @@ export class HttpMyraypaClient {
     const r = await this.#request('GET', ROUTES.runs(), { query: { runId, ticketId } });
     return r ?? null;
   }
-  // ── Detalle ampliado, horas, etiquetas, checklist, campos, subtareas, participantes e informes ──
+  // ── Extended detail, hours, labels, checklist, fields, subtasks, participants and reports ──
   getTicketFull(id) {
     return this.#request('GET', ROUTES.ticketFull(id));
   }
@@ -270,7 +270,7 @@ export class HttpMyraypaClient {
   listTicketImages(id) {
     return this.#request('GET', ROUTES.ticketImages(id));
   }
-  /** Una imagen del ticket en base64: { imagen, mediaType, base64, bytes, aviso }. Más tiempo: descarga del almacenamiento. */
+  /** A ticket image in base64: { imagen, mediaType, base64, bytes, aviso }. Longer timeout: downloads from storage. */
   readTicketImage(id, n) {
     return this.#request('GET', ROUTES.ticketImage(id, n), { timeoutMs: 30_000 });
   }
@@ -319,7 +319,7 @@ export class HttpMyraypaClient {
   hoursReport({ proyectoId, usuario, desde, hasta } = {}) {
     return this.#request('GET', ROUTES.hoursReport(), { query: { proyecto: proyectoId, usuario, desde, hasta } });
   }
-  // ── Roadmaps e hitos ──
+  // ── Roadmaps and milestones ──
   listRoadmaps({ proyectoId, texto, limit } = {}) {
     return this.#request('GET', ROUTES.roadmaps(), { query: { proyecto: proyectoId, texto, limit } });
   }
@@ -347,12 +347,12 @@ export class HttpMyraypaClient {
   updateProjectMilestone(proyectoId, hitoId, cambios, origin) {
     return this.#request('PATCH', ROUTES.projectMilestone(proyectoId, hitoId), { body: { ...cambios, origin } });
   }
-  /** Agentes abiertos (en cola, en curso, bloqueados o pendientes de revision) o los estados indicados. */
+  /** Open agents (queued, running, blocked or pending review) or the given statuses. */
   async listAgentRuns({ estados, limit } = {}) {
     const r = await this.#request('GET', ROUTES.runsList(), { query: { estados: estados?.join(','), limit } });
     return Array.isArray(r) ? r : [];
   }
-  /** Avance del agente: estado, rama, prUrl, githubRunId, pregunta. */
+  /** Agent progress: status, branch, prUrl, githubRunId, question. */
   patchAgentRun(runId, cambios) {
     return this.#request('PATCH', ROUTES.run(runId), { body: cambios });
   }

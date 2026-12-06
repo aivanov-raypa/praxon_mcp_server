@@ -1,7 +1,10 @@
 import { networkInterfaces } from 'node:os';
 import { createApp } from './app.js';
+import { Heartbeat } from './alerts/heartbeat.js';
 import { loadConfig } from './config.js';
-import { pairingUri, pairingUrls, qrTerminal } from './pairing.js';
+import { migrateAll } from './db/migrate_all.js';
+import { createPool } from './db/pool.js';
+import { pairingUri, pairingUrls, qrTerminal } from './server/pairing.js';
 
 let config;
 try {
@@ -11,13 +14,36 @@ try {
   process.exit(1);
 }
 
-const { server, registry, scheduler, watcher, agents, tracker, audit, reminders } = createApp(config);
+const { alerts, server, registry, scheduler, watcher, agents, tracker, audit, reminders, db, conversations } = createApp(config);
+if (db && !config.MIGRATE_ON_START) {
+  if (config.DATABASE_MIGRATE_URL) console.warn('Aviso: DATABASE_MIGRATE_URL está en el entorno del servidor. Debe vivir solo en .env.migrate (ver docs/despliegue.md).');
+} else if (db) {
+  // With DATABASE_MIGRATE_URL the schema is applied with the owner role and the application needs no DDL or delete permissions.
+  if (config.DATABASE_MIGRATE_URL) {
+    const owner = createPool(config, config.DATABASE_MIGRATE_URL);
+    await migrateAll(owner, config).finally(() => owner.end());
+  } else {
+    await migrateAll(db, config);
+  }
+}
 const port = await server.listen();
 reminders.start();
-if (config.AUDIT_RETENTION_DAYS) {
-  const borradas = await audit.prune?.(config.AUDIT_RETENTION_DAYS).catch(() => 0);
-  if (borradas) console.log(`Auditoría: ${borradas} líneas anteriores a ${config.AUDIT_RETENTION_DAYS} días eliminadas.`);
+alerts.notice('start', 'Praxon arrancado', `${config.ASSISTANT_NAME} se ha iniciado (puerto ${port}). Si recibes este aviso sin haber actualizado ni reiniciado nada, el servidor se está reiniciando solo: revisa docker compose logs praxon.`);
+new Heartbeat({ url: config.HEARTBEAT_URL, check: db ? () => db.query('select 1') : undefined, intervalMinutes: config.HEARTBEAT_MINUTES }).start();
+// Retention: at startup and every day (the process may stay up for weeks).
+async function runRetention() {
+  const jobs = [
+    ['Auditoría', config.AUDIT_RETENTION_DAYS, () => audit.prune?.(config.AUDIT_RETENTION_DAYS)],
+    ['Conversaciones', conversations && config.CONVERSATION_RETENTION_DAYS, () => conversations.prune(config.CONVERSATION_RETENTION_DAYS)],
+  ];
+  for (const [name, days, run] of jobs) {
+    if (!days) continue;
+    const n = await run().catch((e) => (console.error('[retención]', e.message), 0));
+    if (n) console.log(`${name}: ${n} anteriores a ${days} días eliminados.`);
+  }
 }
+await runRetention();
+setInterval(runRetention, 24 * 3_600_000).unref();
 if (config.HOST === '0.0.0.0' && !config.PRAXON_PUBLIC_URL?.startsWith('wss://')) {
   console.warn('Aviso: el servidor escucha en todas las interfaces sin TLS. Pon HOST a la IP interna concreta o publícalo detrás de un proxy con wss://.');
 }

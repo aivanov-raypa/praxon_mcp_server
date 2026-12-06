@@ -2,12 +2,12 @@ import { z } from 'zod';
 import { defineTool } from '../../../tools/registry.js';
 import { PRIORIDADES, estado, ordenExplicita, originOf, proyectoId, recorta, ticketId } from './shared.js';
 
-// Los tickets de MyRAYPA no tienen número: se nombran por su título.
+// MyRAYPA tickets have no number: they are referred to by their title.
 const etiqueta = (tk) => `ticket ${tk.titulo}`;
 
 /**
- * Herramientas que modifican datos reales. El orquestador NO las ejecuta hasta que el usuario confirma;
- * summarize() genera lo que se le lee al usuario para confirmar, a partir de datos reales del ticket.
+ * Tools that modify real data. The orchestrator does NOT execute them until the user confirms;
+ * summarize() generates what is read to the user for confirmation, based on real ticket data.
  */
 export function gestionTools(client) {
   const connector = 'myraypa';

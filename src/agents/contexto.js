@@ -2,9 +2,9 @@ import { z } from 'zod';
 import { defineTool } from '../tools/registry.js';
 
 /**
- * Conversar sobre un pull request: la app envía el pull request que el usuario tiene abierto y el servidor lo
- * incorpora al prompt y expone una herramienta de SOLO LECTURA para ver los cambios de cada archivo. No existe
- * ninguna herramienta para fusionar, aprobar ni cambiar el pull request: eso sigue siendo solo el botón de la app.
+ * Chat about a pull request: the app sends the pull request the user has open and the server
+ * adds it to the prompt and exposes a READ-ONLY tool to view each file's changes. There is no
+ * tool to merge, approve or modify the pull request: that remains solely the app's button.
  */
 export const CONTEXTO_TTL_MS = 60_000;
 const MAX_ARCHIVOS = 40;
@@ -12,7 +12,7 @@ const MAX_RESUMEN = 1500;
 
 const num = (n) => Number(n) || 0;
 
-/** Texto que se añade al prompt del sistema. `d` es lo que devuelve AgentService.diff(). */
+/** Text appended to the system prompt. `d` is what AgentService.diff() returns. */
 export function textoContextoPR(d) {
   const pr = d.pr ?? {};
   const archivos = d.archivos ?? [];
@@ -29,7 +29,7 @@ export function textoContextoPR(d) {
   ].filter(Boolean).join('\n\n');
 }
 
-/** Guarda en la sesión el contexto del pull request abierto (o lo borra si no hay). Cachea para no consultar GitHub en cada mensaje. */
+/** Stores the open pull request's context in the session (or clears it if there is none). Caches to avoid querying GitHub on every message. */
 export async function prepararContextoPR(session, contexto, agents, now = Date.now) {
   if (contexto?.tipo !== 'pr' || !agents) {
     session.contextoPR = null;
@@ -41,7 +41,7 @@ export async function prepararContextoPR(session, contexto, agents, now = Date.n
     const d = await agents.diff(contexto.runId);
     session.contextoPR = { runId: contexto.runId, t: now(), texto: textoContextoPR(d), archivos: d.archivos ?? [] };
   } catch {
-    session.contextoPR = null; // sin contexto: la conversación sigue, solo sin el pull request
+    session.contextoPR = null; // no context: the conversation continues, just without the pull request
   }
 }
 

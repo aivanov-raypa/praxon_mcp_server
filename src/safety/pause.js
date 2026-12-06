@@ -3,14 +3,14 @@ import { dirname } from 'node:path';
 import { rename, rm, writeFile } from 'node:fs/promises';
 
 /**
- * Interruptor de emergencia ("modo pausa"). Mientras está activo Praxon NO hace nada con efectos: ni cambios en MyRAYPA
- * (voz, confirmados o directos), ni deshacer, ni lanzar agentes o pedir cambios, ni fusionar, ni ejecutar propuestas, ni
- * revisiones automáticas, ni seguimiento de agentes. Siguen funcionando la conversación, las consultas y descartar propuestas,
- * para poder preguntar qué ha pasado.
+ * Emergency switch ("pause mode"). While active, Praxon does NOTHING with side effects: no changes in MyRAYPA
+ * (voice, confirmed or direct), no undo, no launching agents or requesting changes, no merging, no executing proposals, no
+ * automatic reviews, no agent tracking. Conversation, queries and dismissing proposals keep working,
+ * so you can ask what happened.
  *
- * El estado es un fichero (PAUSE_PATH): existe = pausa. Se mira en cada decisión, así que también se activa con el servidor
- * en marcha desde una terminal (`npm run pausa -- on`) aunque la app no responda, y sobrevive a un reinicio.
- * Solo se activa/desactiva desde el panel de Estado (quien puede aprobar) o por esa terminal; nunca desde el modelo.
+ * The state is a file (PAUSE_PATH): exists = paused. It is checked on every decision, so it can also be activated while the server
+ * is running from a terminal (`npm run pausa -- on`) even if the app does not respond, and it survives a restart.
+ * It is only activated/deactivated from the Estado panel (whoever can approve) or from that terminal; never from the model.
  */
 export class PauseSwitch {
   #path;
@@ -23,7 +23,7 @@ export class PauseSwitch {
     this.#now = now;
   }
 
-  /** Si no hay ruta (tests) se queda en memoria. */
+  /** If there is no path (tests) it stays in memory. */
   #mem = null;
 
   get active() {
@@ -31,7 +31,7 @@ export class PauseSwitch {
     return existsSync(this.#path);
   }
 
-  /** { desde, por, motivo } o null. Un fichero ilegible cuenta como pausa activa (falla cerrado). */
+  /** { desde, por, motivo } or null. An unreadable file counts as active pause (fails closed). */
   info() {
     if (!this.active) return null;
     if (!this.#path) return this.#mem;
@@ -43,7 +43,7 @@ export class PauseSwitch {
     }
   }
 
-  /** Mensaje para el usuario (y el modelo) cuando algo se bloquea. */
+  /** Message for the user (and the model) when something is blocked. */
   message() {
     const i = this.info();
     const motivo = i?.motivo ? ` (${i.motivo})` : '';

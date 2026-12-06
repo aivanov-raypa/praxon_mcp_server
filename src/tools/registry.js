@@ -1,19 +1,19 @@
 import { z } from 'zod';
 
 /**
- * Registro unico de herramientas. Es la unica puerta entre el modelo y los sistemas de RAYPA.
+ * Single tool registry. It is the only gate between the model and RAYPA's systems.
  *
- * Niveles de riesgo permitidos por voz:
- *   read  -> se ejecuta siempre.
- *   write -> modifica datos reales: exige summarize() y confirmacion explicita del usuario.
- *   local -> solo toca datos propios de Praxon (recordatorios, deshacer): se ejecuta sin confirmar y queda auditado.
- *         Nunca se ofrece a la revision automatica (solo ve herramientas read de MyRAYPA y GitHub).
- * Lo irreversible o critico (mergear, desplegar, produccion) NO se puede registrar: solo se hace desde la mesa.
- * Excepcion decidida para OKR: aprobar, cerrar y borrar borradores, siempre con confirmacion reforzada y permisos de MyRAYPA.
+ * Risk levels allowed by voice:
+ *   read  -> always runs.
+ *   write -> modifies real data: requires summarize() and explicit user confirmation.
+ *   local -> only touches Praxon's own data (reminders, undo): runs without confirmation and is audited.
+ *         Never offered to the automatic review (it only sees MyRAYPA and GitHub read tools).
+ * Anything irreversible or critical (merge, deploy, production) CANNOT be registered: it is only done from the desk.
+ * Exception decided for OKR: approving, closing and deleting drafts, always with reinforced confirmation and MyRAYPA permissions.
  */
 export const RISKS = ['read', 'write', 'local'];
 
-/** Crea una herramienta con el nombre prefijado por su conector: myraypa_listar_tickets. */
+/** Creates a tool with the name prefixed by its connector: myraypa_listar_tickets. */
 export function defineTool({ connector, name, ...rest }) {
   return { name: `${connector}_${name}`, connector, ...rest };
 }
@@ -22,7 +22,7 @@ export class ToolRegistry {
   #tools = new Map();
   #control = null;
 
-  /** Control de herramientas desactivadas (ver tools/control.js). */
+  /** Control of disabled tools (see tools/control.js). */
   setControl(control) {
     this.#control = control;
     return this;
@@ -48,7 +48,7 @@ export class ToolRegistry {
     return this;
   }
 
-  /** Registra todas las herramientas de un conector: { name, tools: [...] }. */
+  /** Registers all the tools of a connector: { name, tools: [...] }. */
   registerConnector(connector) {
     for (const tool of connector.tools) this.register(tool);
     return this;
@@ -62,10 +62,10 @@ export class ToolRegistry {
     return [...this.#tools.values()];
   }
 
-  /** Definiciones en el formato de herramientas de la API del modelo. `filter` limita cuales se ofrecen. */
+  /** Definitions in the model API's tool format. `filter` limits which ones are offered. */
   forModel(filter = () => true) {
     return this.list().filter((t) => !this.isDisabled(t.name)).filter(filter).map((t) => {
-      const { $schema, ...input_schema } = z.toJSONSchema(t.input);
+      const { $schema, ...input_schema } = z.toJSONSchema(t.input, { io: 'input' });
       return { name: t.name, description: t.description, input_schema };
     });
   }

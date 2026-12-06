@@ -1,0 +1,13 @@
+node_modules
+.git
+.env
+.env.*
+data
+logs
+test
+docs
+mock
+scripts
+.sf
+*.md
+coverage

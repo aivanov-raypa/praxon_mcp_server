@@ -6,11 +6,11 @@ const fecha = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'AAAA-MM-DD').describe('Fe
 const nombres = z.array(z.string().min(1).max(60)).max(10);
 const titulo = async (client, id) => (await client.getTicket(id)).titulo;
 
-/** Detalle ampliado, fechas, horas, etiquetas, checklist, campos personalizados, subtareas, participantes e informes. */
+/** Extended detail, dates, hours, labels, checklist, custom fields, subtasks, participants and reports. */
 export function extrasTools(client) {
   const connector = 'myraypa';
   return [
-    // ── Lectura ──
+    // ── Reads ──
     defineTool({
       connector, name: 'detalle_completo_ticket', risk: 'read',
       description: 'Devuelve TODO de un ticket: fechas, horas estimadas y registradas, etiquetas, checklist, campos personalizados, participantes y subtareas. Úsala para preguntas como "cuántas horas lleva" o "qué le falta del checklist".',
@@ -54,7 +54,7 @@ export function extrasTools(client) {
       execute: async ({ proyectoId: id, ...f }) => client.hoursReport({ proyectoId: id, ...f }),
     }),
 
-    // ── Escritura (siempre con confirmación) ──
+    // ── Writes (always with confirmation) ──
     defineTool({
       connector, name: 'cambiar_fechas_ticket', risk: 'write',
       description: 'Cambia la fecha de inicio, la de vencimiento y/o las horas estimadas de un ticket. Usa null para quitar un valor.',

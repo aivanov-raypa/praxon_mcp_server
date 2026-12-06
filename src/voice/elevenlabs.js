@@ -1,18 +1,18 @@
 /**
- * Sintesis de voz con ElevenLabs (solo la voz de las respuestas; el reconocimiento sigue en el movil).
- * La clave vive solo en el servidor. Cada frase se sintetiza por separado y la app las reproduce en orden.
+ * Voice synthesis with ElevenLabs (only the voice of the responses; recognition stays on the phone).
+ * The key lives only on the server. Each sentence is synthesized separately and the app plays them in order.
  *
- * Interfaz de un proveedor de voz:
+ * Voice provider interface:
  *   synthesize(text, { signal, previousText }) -> Promise<{ format: 'mp3', data: <base64> }>
- * Si falla, el orquestador manda el texto y la app lo lee con la voz de Android.
+ * If it fails, the orchestrator sends the text and the app reads it with the Android voice.
  *
- * API: POST {baseUrl}/v1/text-to-speech/{voice_id}?output_format=...  (cabecera xi-api-key)
- * Privacidad: el texto de cada frase sale hacia ElevenLabs. Hay endpoint de residencia en la UE
- * (api.eu.residency.elevenlabs.io), pero es solo para clientes Enterprise y con otra cuenta y otra clave.
+ * API: POST {baseUrl}/v1/text-to-speech/{voice_id}?output_format=...  (xi-api-key header)
+ * Privacy: the text of each sentence goes out to ElevenLabs. There is an EU residency endpoint
+ * (api.eu.residency.elevenlabs.io), but it is only for Enterprise customers and with another account and another key.
  */
 export class VoiceError extends Error {}
 
-/** Motivo que da ElevenLabs en el cuerpo del error (nunca incluye la clave). Vacío si no hay. */
+/** Reason ElevenLabs gives in the error body (never includes the key). Empty if there is none. */
 async function errorDetail(res) {
   try {
     const raw = (await res.text()).slice(0, 2000);
@@ -60,7 +60,7 @@ export class ElevenLabsVoice {
     languageCode = 'es',
     fetchImpl = fetch,
     timeoutMs = 8000,
-    maxParallel = 2, // las cuentas tienen limite de peticiones simultaneas
+    maxParallel = 2, // accounts have a simultaneous-request limit
     now = Date.now,
     breakerThreshold = 3,
     breakerCooldownMs = 60_000,
@@ -83,7 +83,7 @@ export class ElevenLabsVoice {
   }
 
   async synthesize(text, { signal, previousText } = {}) {
-    // Tras varios fallos seguidos se deja de intentar un rato: es mejor la voz de Android que esperar cada frase.
+    // After several consecutive failures it stops trying for a while: the Android voice is better than waiting on every sentence.
     if (this.#now() < this.#openUntil) throw new VoiceError('Voz de ElevenLabs en pausa tras varios fallos seguidos.');
     await this.#acquire(signal);
     try {
@@ -114,11 +114,11 @@ export class ElevenLabsVoice {
       try {
         this.#onUsage?.({ chars: text.length });
       } catch {
-        /* el contador nunca debe romper la voz */
+        /* the counter must never break the voice */
       }
       return { format: 'mp3', data: bytes.toString('base64') };
     } catch (err) {
-      if (!signal?.aborted) this.#registerFailure(err); // interrumpir al usuario no es un fallo del servicio
+      if (!signal?.aborted) this.#registerFailure(err); // interrupting the user is not a service failure
       throw err;
     }
   }
@@ -162,7 +162,7 @@ export class ElevenLabsVoice {
   }
 }
 
-/** Para tests: no llama a ningun servicio. */
+/** For tests: it calls no service. */
 export class FakeVoice {
   calls = [];
   failWhen = () => false;

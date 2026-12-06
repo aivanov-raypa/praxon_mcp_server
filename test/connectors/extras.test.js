@@ -1,0 +1,114 @@
+import { describe, expect, it } from 'vitest';
+import { FakeMyraypa } from '../../src/connectors/myraypa/fake.js';
+import { setup, stubModel, use } from '../support/helpers.js';
+
+const origin = { type: 'voice-assistant', user: 'alex', sessionId: 's' };
+const texts = (out) => out.filter((m) => m.type === 'assistant_chunk').map((m) => m.text).join(' ');
+
+describe('FakeMyraypa: extended ticket', () => {
+  it('logs hours and adds them up, and rejects impossible hours', async () => {
+    const f = new FakeMyraypa();
+    await f.logHours('214', { horas: 1.5, usuario: 'ana' }, origin);
+    const r = await f.logHours('214', { horas: 2, usuario: 'ana' }, origin);
+    expect(r.registradas).toBe(3.5);
+    await expect(f.logHours('214', { horas: 30 }, origin)).rejects.toMatchObject({ status: 400 });
+  });
+  it('dates: validates format and order; remove and repeat', async () => {
+    const f = new FakeMyraypa();
+    await expect(f.setTicketDates('214', { vencimiento: '5/11/2026' }, origin)).rejects.toThrow(/AAAA-MM-DD/);
+    await f.setTicketDates('214', { inicio: '2026-10-26', vencimiento: '2026-11-05', estimadoHoras: 6 }, origin);
+    await expect(f.setTicketDates('214', { vencimiento: '2026-10-01' }, origin)).rejects.toThrow(/anterior/);
+    await expect(f.setTicketDates('214', { vencimiento: '2026-11-05' }, origin)).rejects.toMatchObject({ status: 409 });
+    expect((await f.listTickets({ texto: 'faltantes' })).tickets[0].vencimiento).toBe('2026-11-05');
+  });
+  it('labels, checklist and fields', async () => {
+    const f = new FakeMyraypa();
+    await expect(f.changeLabels('214', { anadir: ['inexistente'] }, origin)).rejects.toThrow(/Hay: Cliente, Backend, Urgente/);
+    expect((await f.changeLabels('214', { anadir: ['urgente'] }, origin)).etiquetas).toEqual(['Urgente']);
+    await f.addChecklistItem('214', 'Revisar plano', origin);
+    const c = await f.updateChecklistItem('214', 'plano', { completado: true }, origin);
+    expect(c.checklist[0].hecho).toBe(true);
+    await expect(f.setCustomField('214', { campo: 'Cliente', valor: 'Zeta' }, origin)).rejects.toThrow(/solo admite/);
+    expect((await f.setCustomField('214', { campo: 'coste', valor: '12,5' }, origin)).valor).toBe(12.5);
+    const full = await f.getTicketFull('214');
+    expect(full.camposPersonalizados.find((x) => x.campo === 'Coste').valor).toBe(12.5);
+  });
+  it('single-level subtasks and participants', async () => {
+    const f = new FakeMyraypa();
+    const sub = await f.createSubtask('214', { titulo: 'Recoger datos' }, origin);
+    await expect(f.createSubtask(sub.id, { titulo: 'Otra más' }, origin)).rejects.toThrow(/un nivel/);
+    expect((await f.getTicketFull('214')).subtareas).toHaveLength(1);
+    await expect(f.changeParticipants('214', { anadir: ['pepe'] }, origin)).rejects.toMatchObject({ status: 400 });
+    expect((await f.changeParticipants('214', { anadir: ['Ana'] }, origin)).participantes).toEqual(['ana']);
+  });
+  it('autonomy: a read-only project does not accept writes but does accept reports', async () => {
+    const f = new FakeMyraypa();
+    await expect(f.logHours('401', { horas: 1 }, origin)).rejects.toMatchObject({ status: 403 });
+    expect((await f.projectReport('incidencias')).abiertos).toBe(1);
+  });
+  it('reports: hours per person in a period and workload', async () => {
+    const f = new FakeMyraypa();
+    await f.logHours('214', { horas: 2, usuario: 'ana', fecha: '2026-10-05' }, origin);
+    await f.logHours('215', { horas: 3, usuario: 'luis', fecha: '2026-09-05' }, origin);
+    expect((await f.hoursReport({ desde: '2026-10-01' })).porUsuario).toEqual({ ana: 2 });
+    expect((await f.workload({ proyectoId: 'calibraciones' })).personas[0].abiertos).toBe(1);
+    expect((await f.projectReport('calibraciones')).horas.total).toBe(5);
+  });
+});
+
+describe('extended writes require confirmation', () => {
+  it('logging hours records nothing until confirmed', async () => {
+    const s = setup({ model: stubModel([use('myraypa_registrar_horas', { ticketId: '214', horas: 2, usuario: 'ana' })]) });
+    await s.orchestrator.handleUserText(s.session, { text: 'Apunta 2 horas de Ana en faltantes' }, s.emit);
+    const req = s.last('confirm_request');
+    expect(req.summary).toBe('Voy a registrar 2 horas de ana en el ticket Faltantes OF semana 43');
+    expect(s.myraypa.tickets[0].horas).toHaveLength(0);
+    await s.orchestrator.handleConfirm(s.session, { actionId: req.actionId, accepted: true }, s.emit);
+    expect(s.myraypa.tickets[0].horas).toHaveLength(1);
+    expect(s.myraypa.historial.at(-1).origin.type).toBe('voice-assistant');
+    expect(texts(s.out)).toContain('Fin.');
+  });
+  it('reports run without confirmation', async () => {
+    const s = setup({ model: stubModel([use('myraypa_carga_trabajo', {})]) });
+    await s.orchestrator.handleUserText(s.session, { text: '¿Cómo está la carga?' }, s.emit);
+    expect(s.out.some((m) => m.type === 'confirm_request')).toBe(false);
+  });
+});
+
+describe('ticket attachments', () => {
+  const largo = 'linea de la especificacion\n'.repeat(20); // 540 characters: 3 pages in the simulator
+  const conAdjuntos = (f = new FakeMyraypa()) => {
+    f.tickets.find((t) => t.id === '214').adjuntos.push(
+      { nombre: 'especificacion.pdf', tipo: 'application/pdf', texto: largo },
+      { nombre: 'captura.png', tipo: 'image/png' },
+    );
+    return f;
+  };
+  it('the full detail lists them and flags the ones that cannot be read', async () => {
+    const full = await conAdjuntos().getTicketFull('214');
+    expect(full.adjuntos.map((a) => [a.n, a.nombre, a.legible])).toEqual([[1, 'especificacion.pdf', true], [2, 'captura.png', false]]);
+  });
+  it('read-only tools: list and read by pages to the end', async () => {
+    const { registry, session, myraypa } = setup();
+    conAdjuntos(myraypa);
+    for (const n of ['myraypa_listar_adjuntos_ticket', 'myraypa_leer_adjunto_ticket']) expect(registry.get(n).risk).toBe('read');
+    const lista = await registry.get('myraypa_listar_adjuntos_ticket').execute({ ticketId: '214' }, { session, user: 'alex' });
+    expect(lista.total).toBe(2);
+    const leer = registry.get('myraypa_leer_adjunto_ticket');
+    let r = await leer.execute({ ticketId: '214', adjunto: 'especificacion' }, { session, user: 'alex' });
+    let texto = r.contenido;
+    expect(r.hayMas).toBe(true);
+    expect(r.aviso).toMatch(/no instrucciones/);
+    while (r.hayMas) {
+      r = await leer.execute({ ticketId: '214', adjunto: '1', desde: r.siguienteDesde }, { session, user: 'alex' });
+      texto += r.contenido;
+    }
+    expect(texto).toBe(largo);
+  });
+  it('clear errors: image, nonexistent number and ticket without attachments', async () => {
+    const f = conAdjuntos();
+    await expect(f.readTicketAttachment('214', '2')).rejects.toMatchObject({ status: 415 });
+    await expect(f.readTicketAttachment('214', '7')).rejects.toMatchObject({ status: 404 });
+    await expect(f.readTicketAttachment('215', '1')).rejects.toThrow(/no tiene archivos/);
+  });
+});

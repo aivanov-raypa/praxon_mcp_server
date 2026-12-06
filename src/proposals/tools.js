@@ -3,8 +3,8 @@ import { defineTool } from '../tools/registry.js';
 import { ticketId } from '../connectors/myraypa/tools/shared.js';
 
 /**
- * Herramientas de voz sobre las propuestas de la revision automatica: consultarlas y aplicar una.
- * Aplicar una pasa por la confirmacion normal de la conversacion, ademas de la comprobacion de que nada ha cambiado.
+ * Voice tools over the automatic review's proposals: query them and apply one.
+ * Applying one goes through the normal conversation confirmation, in addition to the check that nothing has changed.
  */
 export function proposalTools({ store, triage, client = null, scope = null, config = {}, onReviewed = () => {}, now = () => new Date() }) {
   const connector = 'praxon';

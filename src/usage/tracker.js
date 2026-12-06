@@ -3,13 +3,13 @@ import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 /**
- * Contadores propios de consumo de Praxon: lo que este servidor gasta en Anthropic (tokens por modelo) y en ElevenLabs
- * (caracteres de voz y segundos de dictado), agregado por dia. Se alimenta con lo que devuelven las propias llamadas, asi
- * que no necesita credenciales de administracion. No incluye lo que gastan los agentes de GitHub (otra clave).
- * Se guarda en disco (path) y conserva KEEP_DAYS dias.
+ * Praxon's own consumption counters: what this server spends on Anthropic (tokens per model) and on ElevenLabs
+ * (voice characters and dictation seconds), aggregated per day. It is fed with what the calls themselves return, so
+ * it needs no admin credentials. It does not include what the GitHub agents spend (another key).
+ * Saved to disk (path) and keeps KEEP_DAYS days.
  */
 const KEEP_DAYS = 90;
-// Día de Madrid (en-CA da AAAA-MM-DD): el tope diario se reinicia a medianoche de Madrid, no de UTC.
+//  Madrid day (en-CA gives YYYY-MM-DD): the daily cap resets at Madrid midnight, not UTC.
 const FECHA_MADRID = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' });
 const dayOf = (ms) => FECHA_MADRID.format(new Date(ms));
 
@@ -37,14 +37,14 @@ export class UsageTracker {
     return (this.#days[k] ??= { anthropic: {}, elevenlabs: { ttsChars: 0, ttsCalls: 0, sttSeconds: 0, sttCalls: 0 } });
   }
 
-  /** Tokens de hoy por modelo ({ modelo: {input, output, cacheRead, cacheWrite} }), de todo o solo de un uso ('revision', 'resumen'...). */
+  /** Today's tokens per model ({ modelo: {input, output, cacheRead, cacheWrite} }), for everything or only one usage ('revision', 'resumen'...). */
   todayTokens(uso = null) {
     const d = this.#days[dayOf(this.#now())];
     if (!d) return {};
     return uso ? { ...(d.uso?.[uso] ?? {}) } : { ...d.anthropic };
   }
 
-  /** Una llamada al modelo: tokens de entrada, salida y de cache. `uso` dice para qué fue (conversacion, revision, resumen). */
+  /** A model call: input, output and cache tokens. `uso` says what it was for (conversacion, revision, resumen). */
   recordModel({ model, input = 0, output = 0, cacheRead = 0, cacheWrite = 0, uso = 'conversacion' }) {
     const u = (((this.#today().uso ??= {})[uso] ??= {})[model || 'desconocido'] ??= { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, calls: 0 });
     u.input += input;
@@ -75,7 +75,7 @@ export class UsageTracker {
     this.#schedule();
   }
 
-  /** Serie diaria de los ultimos `days` dias (los dias sin actividad salen a cero) y totales del periodo. */
+  /** Daily series of the last `days` days (days with no activity come out as zero) and totals for the period. */
   summary(days = 14) {
     const now = this.#now();
     const serie = [];

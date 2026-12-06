@@ -4,25 +4,38 @@
   "private": true,
   "description": "Orquestador de Praxon: asistente de voz para gestionar tickets de MyRAYPA y lanzar agentes, con confirmaciones y auditoria.",
   "type": "module",
-  "engines": { "node": ">=22.9" },
+  "engines": {
+    "node": ">=22.9"
+  },
   "scripts": {
     "start": "node --env-file-if-exists=.env src/index.js",
     "dev": "node --watch --env-file-if-exists=.env src/index.js",
-    "pair": "node --env-file-if-exists=.env src/pair.js",
-    "pausa": "node --env-file-if-exists=.env src/pause.js",
-    "google:auth": "node --env-file-if-exists=.env src/google-auth.js",
-    "check-model": "node --env-file-if-exists=.env src/check-model.js",
-    "triage-now": "node --env-file-if-exists=.env src/triage-now.js",
+    "pair": "node --env-file-if-exists=.env src/cli/pair.js",
+    "pausa": "node --env-file-if-exists=.env src/cli/pause.js",
+    "google:auth": "node --env-file-if-exists=.env src/cli/google-auth.js",
+    "check-model": "node --env-file-if-exists=.env src/cli/check-model.js",
+    "triage-now": "node --env-file-if-exists=.env src/cli/triage-now.js",
+    "knowledge": "node --env-file-if-exists=.env src/cli/knowledge.js",
     "mock": "node --env-file-if-exists=.env mock/server.js",
-    "test": "vitest run"
+    "test": "vitest run",
+    "lint": "eslint src test",
+    "format:check": "prettier --check src test",
+    "admin": "node src/cli/admin.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.1.0",
+    "nodemailer": "^10.6.4",
+    "pg": "^8.23.1",
     "qrcode": "^1.5.4",
     "ws": "^8.18.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
     "vitest": "^5.0.0"
   }
 }

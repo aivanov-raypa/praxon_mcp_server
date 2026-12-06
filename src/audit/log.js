@@ -2,10 +2,18 @@ import { appendFile, mkdir, readFile, writeFile, } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 /**
- * Log de auditoria en JSONL: una linea por evento (quien, cuando, transcripcion original,
- * herramienta y parametros, resultado). Permite ver si fallo la transcripcion o la interpretacion.
- * record() lanza si no puede escribir: el orquestador no ejecuta escrituras sin auditoria.
+ * JSONL audit log: one line per event (who, when, original transcription,
+ * tool and parameters, result). It shows whether the transcription or the interpretation failed.
+ * record() throws if it cannot write: the orchestrator does not execute writes without audit.
  */
+/** Trims the user's text before storing it (textMax=0: only its length). Shared by all audits. */
+export function minimizeEvent(event, textMax) {
+  if (typeof event.text !== 'string') return event;
+  if (textMax === 0) return { ...event, text: '[omitido]', textLength: event.text.length };
+  if (event.text.length <= textMax) return event;
+  return { ...event, text: `${event.text.slice(0, textMax)}…`, textLength: event.text.length };
+}
+
 export class JsonlAudit {
   #path;
   #queue = Promise.resolve();
@@ -13,20 +21,17 @@ export class JsonlAudit {
 
   #textMax;
 
-  /** textMax: caracteres que se guardan del campo `text` (lo que dice el usuario); 0 = solo su longitud. */
+  /** textMax: characters stored of the `text` field (what the user says); 0 = only its length. */
   constructor(path, { textMax = 200 } = {}) {
     this.#path = path;
     this.#textMax = textMax;
   }
 
   #minimize(event) {
-    if (typeof event.text !== 'string') return event;
-    if (this.#textMax === 0) return { ...event, text: '[omitido]', textLength: event.text.length };
-    if (event.text.length <= this.#textMax) return event;
-    return { ...event, text: `${event.text.slice(0, this.#textMax)}…`, textLength: event.text.length };
+    return minimizeEvent(event, this.#textMax);
   }
 
-  /** Borra las líneas más antiguas que `days` días (0 = conservar todo). */
+  /** Deletes lines older than `days` days (0 = keep everything). */
   async prune(days) {
     if (!days) return 0;
     let raw;
@@ -49,8 +54,8 @@ export class JsonlAudit {
   }
 
   /**
-   * Últimos eventos (más recientes primero). Filtros: `event` (tipo exacto), `texto` (aparece en la línea),
-   * `desde` (ISO). Lee el fichero entero, que está acotado por la retención.
+   * Latest events (most recent first). Filters: `event` (exact type), `texto` (appears in the line),
+   * `desde` (ISO). Reads the whole file, which is bounded by retention.
    */
   async tail({ limit = 50, event, texto, desde } = {}) {
     let raw;
@@ -85,7 +90,7 @@ export class JsonlAudit {
   }
 }
 
-/** Filtra y ordena (recientes primero) una lista de eventos ya parseados. */
+/** Filters and sorts (most recent first) a list of already parsed events. */
 export function filterEvents(events, { limit = 50, event, texto, desde } = {}) {
   const needle = texto ? String(texto).toLowerCase() : null;
   const from = desde ? Date.parse(desde) : null;
@@ -101,7 +106,7 @@ export function filterEvents(events, { limit = 50, event, texto, desde } = {}) {
   return out;
 }
 
-/** Para tests. */
+/** For tests. */
 export class MemoryAudit {
   events = [];
   failNext = false;

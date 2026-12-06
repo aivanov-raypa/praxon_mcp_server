@@ -11,7 +11,7 @@ const trimestre = z
 const PREVISION = { en_camino: 'on_track', en_riesgo: 'at_risk', no_se_alcanzara: 'off_track' };
 const PREVISION_TEXTO = { en_camino: 'va en camino', en_riesgo: 'en riesgo', no_se_alcanzara: 'no se alcanzará' };
 
-/** Mes en curso (AAAA-MM) en la hora de Madrid. */
+/** Current month (YYYY-MM) in Madrid time. */
 export const mesActual = (now = new Date()) => {
   const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit' }).formatToParts(now);
   return `${p.find((x) => x.type === 'year').value}-${p.find((x) => x.type === 'month').value}`;
@@ -21,7 +21,7 @@ const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', '
 const mesTexto = (m) => `${MESES[Number(m.slice(5)) - 1]} de ${m.slice(0, 4)}`;
 const cifra = (v, unit) => `${String(v).replace('.', ',')}${unit ? (unit === '%' ? ' %' : ` ${unit}`) : ''}`;
 
-/** Localiza el KR dentro del objetivo: así el texto de la confirmación describe exactamente lo que se va a modificar. */
+/** Finds the KR within the objective, so the confirmation text describes exactly what will be modified. */
 async function resolver(client, objetivoId, krId) {
   const obj = await client.okrObjective(objetivoId);
   const kr = (obj.krs ?? []).find((k) => k.id === krId);
@@ -36,13 +36,13 @@ const ids = {
 };
 
 /**
- * OKR (objetivos trimestrales).
- *  - Lectura: ninguna confirmación.
- *  - Escritura (check-in y hito): siempre con confirmación explícita, solo sobre los objetivos que MyRAYPA permite a esa persona,
- *    y queda anotado como hecho por el asistente de voz. La gestión (crear, aprobar, cerrar…) está en tools-gestion.js.
+ * OKR (quarterly objectives).
+ *  - Reads: no confirmation.
+ *  - Writes (check-in and milestone): always with explicit confirmation, only on the objectives MyRAYPA allows that person,
+ *    and recorded as done by the voice assistant. Management (create, approve, close…) lives in tools-gestion.js.
  *
- * MyRAYPA aplica los permisos del módulo con el usuario que habla:
- * cada persona solo ve sus objetivos (como responsable o colaborador), nunca los de otras.
+ * MyRAYPA applies the module permissions as the user who is speaking:
+ * each person only sees their own objectives (as owner or collaborator), never those of others.
  */
 export function okrTools(client) {
   const connector = 'okr';

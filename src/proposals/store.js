@@ -5,11 +5,11 @@ import { dirname } from 'node:path';
 const MAX_BRIEFINGS = 30;
 
 /**
- * Revisiones del asistente y sus propuestas. Cada revision ("briefing") lleva un resumen y una lista de acciones
- * preparadas que NO se han ejecutado: el usuario las aprueba o las descarta una a una.
- * Se guarda en un fichero JSON (si hay ruta) para que sobrevivan a un reinicio del servidor.
+ * Assistant reviews and their proposals. Each review ("briefing") carries a summary and a list of prepared
+ * actions that have NOT been executed: the user approves or dismisses them one by one.
+ * Stored in a JSON file (if there is a path) so they survive a server restart.
  *
- * Estados de una accion: pendiente | ejecutada | descartada | fallida | obsoleta | caducada
+ * Action states: pendiente | ejecutada | descartada | fallida | obsoleta | caducada
  */
 export class ProposalStore {
   #path;
@@ -23,12 +23,12 @@ export class ProposalStore {
         const data = JSON.parse(readFileSync(path, 'utf8'));
         if (Array.isArray(data)) this.#items = data;
       } catch {
-        /* sin fichero todavia, o ilegible: se empieza de cero */
+        /*  no file yet, or unreadable: start from scratch */
       }
     }
   }
 
-  /** Mas recientes primero. */
+  /** Most recent first. */
   list() {
     return this.#items;
   }
@@ -43,7 +43,7 @@ export class ProposalStore {
     await this.save();
   }
 
-  /** Acciones pendientes de todas las revisiones, con su revision. */
+  /** Pending actions from all reviews, with their review. */
   pending() {
     return this.#items.flatMap((b) => b.acciones.filter((a) => a.estado === 'pendiente').map((a) => ({ briefing: b, action: a })));
   }
@@ -55,7 +55,7 @@ export class ProposalStore {
       await mkdir(dirname(this.#path), { recursive: true });
       const tmp = `${this.#path}.tmp`;
       await writeFile(tmp, snapshot, 'utf8');
-      await rename(tmp, this.#path); // escritura atomica: nunca queda un fichero a medias
+      await rename(tmp, this.#path); //  atomic write: a half-written file is never left behind
     });
     this.#queue = write.catch(() => {});
     return write;

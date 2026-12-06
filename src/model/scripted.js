@@ -1,7 +1,7 @@
 /**
- * Modelo guionizado para desarrollo y pruebas: no llama a ninguna API. Entiende unas pocas frases
- * (consultas de tickets, "pasa el de los faltantes a alta") para poder probar el flujo completo
- * app -> servidor -> herramientas -> confirmacion sin gastar tokens. No es un modelo de verdad.
+ * Scripted model for development and tests: it calls no API. It understands a few phrases
+ * (ticket queries, "pasa el de los faltantes a alta") so the full flow can be tested
+ * app -> server -> tools -> confirmation without spending tokens. It is not a real model.
  */
 const PROYECTOS = ['calibraciones', 'mes', 'incidencias'];
 const STOP = new Set(
@@ -48,7 +48,7 @@ function plan(userText) {
   return [text('No te he entendido. Puedes preguntarme por tickets o proyectos.')];
 }
 
-/** Las listas llegan compactadas como { columnas, filas }: se vuelven a objetos para que el guion de pruebas las lea. */
+/** Lists arrive compacted as { columnas, filas }: they are turned back into objects so the test script can read them. */
 function filasAObjetos(v) {
   if (v && Array.isArray(v.columnas) && Array.isArray(v.filas)) return v.filas.map((f) => Object.fromEntries(v.columnas.map((c, i) => [c, f[i]])));
   return v;
@@ -68,7 +68,7 @@ function afterTools(messages, userText) {
   try {
     data = parseResultado(first.content);
   } catch {
-    /* el resultado no es JSON: se trata como error */
+    /* the result is not JSON: it is treated as an error */
   }
   if (first.is_error) return [text(`No he podido hacerlo. ${String(first.content).replace(/^Error: /, '')}`)];
 
@@ -96,7 +96,7 @@ function afterTools(messages, userText) {
   }
 }
 
-/** Revision automatica de prueba: lista tickets abiertos, propone subir a alta el primero de prioridad media y resume. */
+/** Test automatic review: lists open tickets, proposes raising the first medium-priority one to high and summarizes. */
 function triagePlan(messages) {
   const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
   const used = lastAssistant?.content.filter((b) => b.type === 'tool_use').map((b) => b.name) ?? [];
@@ -107,7 +107,7 @@ function triagePlan(messages) {
     try {
       tickets = parseResultado(lastResults[0].content).tickets ?? [];
     } catch {
-      /* sin datos */
+      /* no data */
     }
     const media = tickets.find((tk) => tk.prioridad === 'media');
     if (media) {
@@ -133,7 +133,7 @@ export class ScriptedModel {
 
     for (const block of content) {
       if (block.type === 'text') {
-        for (const part of block.text.match(/\S+\s*/g) ?? []) yield { type: 'text', text: part }; // simula el streaming
+        for (const part of block.text.match(/\S+\s*/g) ?? []) yield { type: 'text', text: part }; // simulates streaming
       }
     }
     yield { type: 'message', content, stopReason: content.some((b) => b.type === 'tool_use') ? 'tool_use' : 'end_turn' };

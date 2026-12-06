@@ -2,10 +2,10 @@ import { z } from 'zod';
 import { defineTool } from '../../../tools/registry.js';
 import { PRIORIDADES, estado, proyectoId, ticketId } from './shared.js';
 
-/** Tamaño (KB) a partir del cual un adjunto no se lee sin que el usuario lo confirme: leerlo cuesta tokens según su tamaño. */
+/** Size (KB) above which an attachment is not read without user confirmation: reading it costs tokens proportional to its size. */
 export const ADJUNTO_CONFIRMAR_KB = 300;
 
-/** Localiza un adjunto por número ("2") o parte del nombre en la lista del ticket; null si no se puede resolver con certeza. */
+/** Finds an attachment by number ("2") or part of its name in the ticket's list; null if it cannot be resolved with certainty. */
 async function infoAdjunto(client, id, ref) {
   const { adjuntos = [] } = (await client.listTicketAttachments(id)) ?? {};
   const s = String(ref).trim();
@@ -17,7 +17,7 @@ async function infoAdjunto(client, id, ref) {
 
 const tamano = (kb) => (kb >= 1024 ? `${(kb / 1024).toFixed(1).replace('.', ',')} MB` : `${kb} KB`);
 
-/** Herramientas de solo lectura: se ejecutan siempre, tambien por voz. */
+/** Read-only tools: always executed, including by voice. */
 export function consultaTools(client, { confirmarAdjuntosKb = ADJUNTO_CONFIRMAR_KB } = {}) {
   const connector = 'myraypa';
   return [
@@ -79,7 +79,7 @@ export function consultaTools(client, { confirmarAdjuntosKb = ADJUNTO_CONFIRMAR_
         confirmado: z.boolean().optional().describe('true SOLO si el usuario ha dicho en su último mensaje que lea este adjunto grande'),
       }),
       execute: async ({ ticketId: id, adjunto, desde, confirmado }, ctx) => {
-        // Seguir leyendo un adjunto ya abierto (desde > 0) no vuelve a preguntar.
+        // Continuing to read an already-open attachment (desde > 0) does not ask again.
         if (confirmarAdjuntosKb && !desde && (confirmado !== true || ctx?.automatica)) {
           const info = await infoAdjunto(client, id, adjunto).catch(() => null);
           if (info?.legible && info.tamanoKB > confirmarAdjuntosKb) {

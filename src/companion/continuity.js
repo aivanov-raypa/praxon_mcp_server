@@ -9,14 +9,14 @@ const MAX_CHARS = 420;
 const SECRETO = /(sk-[A-Za-z0-9_-]{10,}|gh[pousr]_[A-Za-z0-9]{10,}|github_pat_\w+|xox[abprs]-[\w-]{10,}|Bearer\s+[A-Za-z0-9._~+/-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY)/;
 
 /**
- * Continuidad entre sesiones: al cerrarse una conversación se guarda un resumen breve (lo tratado, lo decidido y lo que
- * quedó pendiente) y la siguiente conversación del mismo usuario lo recibe como contexto ("seguimos con lo de ayer").
- * Los resúmenes caducan a los 14 días y solo se conservan los últimos de cada usuario.
+ * Continuity between sessions: when a conversation closes, a short summary is saved (what was discussed, decided and what was
+ * left pending) and the same user's next conversation receives it as context ("seguimos con lo de ayer").
+ * Summaries expire after 14 days and only each user's latest ones are kept.
  */
 export class ContinuityStore {
   #path;
   #now;
-  #items = []; // { owner, sessionId, ts, resumen }
+  #items = []; //  { owner, sessionId, ts, resumen }
   #queue = Promise.resolve();
 
   constructor(path = null, { now = Date.now } = {}) {
@@ -27,12 +27,12 @@ export class ContinuityStore {
         const d = JSON.parse(readFileSync(path, 'utf8'));
         if (Array.isArray(d)) this.#items = d;
       } catch {
-        /* primera vez o ilegible */
+        /*  first time or unreadable */
       }
     }
   }
 
-  /** Guarda (o reemplaza el de la misma sesión) el resumen. Devuelve false si no se guarda. */
+  /** Saves (or replaces the same session's) summary. Returns false if it is not saved. */
   async add(owner, sessionId, resumen) {
     const r = String(resumen ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_CHARS);
     if (r.length < 15 || /^SIN_RESUMEN/i.test(r) || SECRETO.test(r)) return false;
@@ -43,19 +43,19 @@ export class ContinuityStore {
     return true;
   }
 
-  /** Resúmenes guardados de un usuario. */
+  /** A user's saved summaries. */
   count(owner) {
     this.#prune();
     return this.#items.filter((x) => x.owner === owner).length;
   }
 
-  /** Resúmenes de un usuario, del más reciente al más antiguo. */
+  /** A user's summaries, from newest to oldest. */
   list(owner) {
     this.#prune();
     return this.#items.filter((x) => x.owner === owner).sort((a, b) => b.ts.localeCompare(a.ts)).map((x) => ({ ts: x.ts, resumen: x.resumen }));
   }
 
-  /** Borra todos los resúmenes de un usuario. Devuelve cuántos. */
+  /** Deletes all of a user's summaries. Returns how many. */
   async clear(owner) {
     const antes = this.#items.length;
     this.#items = this.#items.filter((x) => x.owner !== owner);
@@ -75,7 +75,7 @@ export class ContinuityStore {
     }
   }
 
-  /** Texto para el prompt: lo más reciente primero, sin la propia sesión. null si no hay nada. */
+  /** Text for the prompt: most recent first, excluding the session itself. null if there is nothing. */
   render(owner, { excludeSessionId = null } = {}) {
     this.#prune();
     const list = this.#items
@@ -100,7 +100,7 @@ export class ContinuityStore {
   }
 }
 
-/** Solo el texto hablado de la conversación: sin resultados de herramientas (datos de tickets) ni llamadas. */
+/** Only the spoken text of the conversation: without tool results (ticket data) or calls. */
 export function spokenTurns(history) {
   const out = [];
   for (const m of history) {
@@ -114,8 +114,8 @@ export function spokenTurns(history) {
 const PROMPT = `Resume esta conversación entre un usuario y su asistente de voz en MÁXIMO tres frases en español: de qué trataron, qué se decidió o hizo, y qué quedó pendiente. Sin ids, sin cifras sueltas, sin datos personales ni credenciales. Si solo fue charla trivial o no hay nada que valga la pena retomar, responde exactamente SIN_RESUMEN.`;
 
 /**
- * Pide al modelo el resumen de una sesión y lo guarda. Se llama al cerrarse la conexión. Nunca lanza: la continuidad es
- * un extra y no debe romper nada. Devuelve true si guardó un resumen.
+ * Asks the model for a session's summary and saves it. Called when the connection closes. Never throws: continuity is
+ * an extra and must not break anything. Returns true if it saved a summary.
  */
 export async function summarizeSession({ model, config, store, session, owner, minUserTurns = 2, timeoutMs = 20_000 }) {
   try {

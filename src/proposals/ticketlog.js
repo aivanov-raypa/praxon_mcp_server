@@ -8,16 +8,16 @@ const MAX_KEYS = 40;
 const KEEP_DAYS = 365;
 
 /**
- * Memoria de lo ya propuesto por ticket, para que la revisión no insista:
- *  - una acción exacta (herramienta + parámetros) que el usuario descartó o aprobó no se vuelve a proponer;
- *  - un ticket cuya propuesta el usuario descartó entera no recibe propuestas durante `dismissDays`;
- *  - un ticket que ya tuvo una propuesta (en cualquier estado) no recibe otra durante `cooldownDays`.
- * Se guarda en JSON (si hay ruta) y no depende del límite de revisiones que conserva la bandeja.
+ * Memory of what has already been proposed per ticket, so the review doesn't insist:
+ *  - an exact action (tool + parameters) that the user dismissed or approved is not proposed again;
+ *  - a ticket whose proposal the user dismissed entirely gets no proposals for `dismissDays`;
+ *  - a ticket that already had a proposal (in any state) gets no other for `cooldownDays`.
+ * Stored as JSON (if there is a path) and independent of the review limit kept by the inbox.
  */
 export class TicketLog {
   #path;
   #now;
-  #data = {}; // ticketId -> { propuesta: ISO, descartado: ISO|null, claves: { key: ISO } }
+  #data = {}; //  ticketId -> { propuesta: ISO, descartado: ISO|null, claves: { key: ISO } }
   #queue = Promise.resolve();
 
   constructor(path = null, { now = Date.now } = {}) {
@@ -28,7 +28,7 @@ export class TicketLog {
         const d = JSON.parse(readFileSync(path, 'utf8'));
         if (d && typeof d === 'object' && !Array.isArray(d)) this.#data = d;
       } catch {
-        /* primera vez o fichero ilegible */
+        /*  first time or unreadable file */
       }
     }
   }
@@ -37,7 +37,7 @@ export class TicketLog {
     return (this.#data[String(id)] ??= { propuesta: null, descartado: null, claves: {} });
   }
 
-  /** Motivo por el que NO debe proponerse esto (texto para el modelo), o null si puede. */
+  /** Reason why this must NOT be proposed (text for the model), or null if it can. */
   blockReason(ticketId, key = null, { dismissDays = 90, cooldownDays = 14 } = {}) {
     const e = this.#data[String(ticketId)];
     if (!e) return null;
@@ -58,7 +58,7 @@ export class TicketLog {
     return this.#prune();
   }
 
-  /** El usuario resolvió esta acción (descartada o ejecutada): esa misma acción no vuelve. */
+  /** The user resolved this action (dismissed or executed): that same action does not return. */
   noteResolved(ticketId, key) {
     if (ticketId == null || !key) return Promise.resolve();
     const e = this.#entry(ticketId);
@@ -68,7 +68,7 @@ export class TicketLog {
     return this.#prune();
   }
 
-  /** El usuario descartó entera la propuesta del ticket. */
+  /** The user dismissed the ticket's whole proposal. */
   noteDismissed(ticketId) {
     if (ticketId == null) return Promise.resolve();
     this.#entry(ticketId).descartado = new Date(this.#now()).toISOString();

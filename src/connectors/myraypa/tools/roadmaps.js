@@ -7,7 +7,7 @@ const roadmapId = z.string().min(1).describe('Identificador del roadmap (ver lis
 const elementoId = z.string().min(1).describe('Identificador de un bloque, tarea o subtarea del roadmap (ver detalle_roadmap)');
 const hitoId = z.string().min(1).describe('Identificador del hito o su título aproximado');
 
-/** Busca un elemento del árbol del roadmap por id, para poder nombrarlo por su título en la confirmación. */
+/** Finds an element of the roadmap tree by id, so it can be named by its title in the confirmation. */
 function buscar(detalle, id) {
   for (const b of detalle.bloques) {
     if (b.id === id) return { tipo: 'bloque', ...b };
@@ -19,7 +19,7 @@ function buscar(detalle, id) {
   return null;
 }
 
-/** Roadmaps (bloques, tareas y subtareas en un diagrama de Gantt) e hitos de roadmap y de proyecto. */
+/** Roadmaps (blocks, tasks and subtasks in a Gantt chart) and roadmap and project milestones. */
 export function roadmapsTools(client) {
   const connector = 'myraypa';
   return [

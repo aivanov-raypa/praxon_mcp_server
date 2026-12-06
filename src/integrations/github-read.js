@@ -1,8 +1,8 @@
 /**
- * GitHub de solo lectura para consultar el codigo de los proyectos (revision automatica y conversacion).
- * Usa un token propio de grano fino con permisos de lectura (Contents, Pull requests, Metadata), distinto del que
- * lanza agentes: con este token es imposible modificar nada. El repositorio nunca lo elige el modelo: lo resuelve
- * el conector a partir del proyecto.
+ * Read-only GitHub to query the projects' code (automatic review and conversation).
+ * Uses its own fine-grained token with read permissions (Contents, Pull requests, Metadata), distinct from the one that
+ * launches agents: with this token it is impossible to modify anything. The repository is never chosen by the model: the
+ * connector resolves it from the project.
  */
 export class GithubReadError extends Error {}
 
@@ -13,7 +13,7 @@ const checkRepo = (repo) => {
   if (!REPO.test(repo ?? '')) throw new GithubReadError('Repositorio no válido (formato owner/repo).');
 };
 
-/** Rutas relativas dentro del repo, sin saltos de directorio. */
+/** Relative paths within the repo, without directory traversal. */
 export function cleanPath(path = '') {
   const p = String(path).trim().replace(/^\/+|\/+$/g, '');
   if (p.split('/').some((s) => s === '..' || s === '.')) throw new GithubReadError('Ruta no válida.');
@@ -21,7 +21,7 @@ export function cleanPath(path = '') {
   return p;
 }
 
-/** Extrae un tramo de lineas de un texto, acotado en lineas y en caracteres. */
+/** Extracts a range of lines from a text, bounded in lines and in characters. */
 export function slice(text, desdeLinea = 1, { maxLines = 250, maxChars = 7000 } = {}) {
   const lines = text.split('\n');
   const from = Math.max(1, Math.floor(desdeLinea));
@@ -79,7 +79,7 @@ export class HttpGithubReader {
     };
   }
 
-  /** Archivo (texto en base64 de la API) o listado de un directorio. */
+  /** File (base64 text from the API) or a directory listing. */
   async readPath({ repo, path = '', ref }) {
     checkRepo(repo);
     const p = cleanPath(path);
@@ -118,22 +118,22 @@ export class HttpGithubReader {
     }));
   }
 
-  // ── Seguimiento de agentes (solo lectura): ejecuciones del workflow, PR, checks y diff ──
+  //  ── Agent follow-up (read-only): workflow runs, PR, checks and diff ──
 
-  /** Ejecuciones recientes del workflow del agente. `titulo` es el run-name ("praxon ticket=.. run=.."). */
+  /** Recent runs of the agent's workflow. `titulo` is the run-name ("praxon ticket=.. run=.."). */
   async listWorkflowRuns({ repo, workflowFile = 'praxon-agent.yml', limit = 30 }) {
     checkRepo(repo);
     const data = await this.#get(`/repos/${repo}/actions/workflows/${encodeURIComponent(workflowFile)}/runs`, { event: 'workflow_dispatch', per_page: limit });
     return (data.workflow_runs ?? []).map((r) => ({
       id: String(r.id),
       titulo: String(r.display_title ?? r.name ?? ''),
-      estado: r.status, // queued | in_progress | completed
-      resultado: r.conclusion ?? null, // success | failure | cancelled | ...
+      estado: r.status, //  queued | in_progress | completed
+      resultado: r.conclusion ?? null, //  success | failure | cancelled | ...
       url: r.html_url,
     }));
   }
 
-  /** PR de una rama (el mas reciente), con lo necesario para decidir y para fusionar. */
+  /** A branch's PR (the most recent), with what is needed to decide and to merge. */
   async findPull({ repo, branch }) {
     checkRepo(repo);
     const owner = repo.split('/')[0];
@@ -162,9 +162,9 @@ export class HttpGithubReader {
   }
 
   /**
-   * Resumen de checks de un commit. Los tokens de grano fino no tienen el permiso "Checks", asi que se usan las
-   * ejecuciones de Actions de ese commit (permiso Actions) y los estados clasicos (Commit statuses). Si el token si
-   * puede leer check runs, se prefieren.
+   * Summary of a commit's checks. Fine-grained tokens don't have the "Checks" permission, so the commit's
+   * Actions runs (Actions permission) and the classic statuses (Commit statuses) are used. If the token
+   * can read check runs, those are preferred.
    */
   async checksFor({ repo, sha }) {
     checkRepo(repo);
@@ -194,7 +194,7 @@ export class HttpGithubReader {
     };
   }
 
-  /** Archivos cambiados con su parche, acotados para el movil. */
+  /** Changed files with their patch, bounded for mobile. */
   async pullFiles({ repo, number, limit = 40, maxPatch = 6000 }) {
     checkRepo(repo);
     const data = await this.#get(`/repos/${repo}/pulls/${Number(number)}/files`, { per_page: limit });
@@ -210,7 +210,7 @@ export class HttpGithubReader {
 }
 
 /**
- * Repositorios en memoria para desarrollo y tests: `repos` = { 'owner/repo': { files: { 'ruta': 'texto' }, commits: [...], pulls: [...] } }.
+ * In-memory repositories for development and tests: `repos` = { 'owner/repo': { files: { 'ruta': 'texto' }, commits: [...], pulls: [...] } }.
  */
 export class FakeGithubReader {
   calls = [];
@@ -265,7 +265,7 @@ export class FakeGithubReader {
     return (this.#repo(repo).pulls ?? []).filter((p) => state === 'all' || (state === 'open' ? ['abierto', 'borrador'].includes(p.estado) : !['abierto', 'borrador'].includes(p.estado))).slice(0, limit);
   }
 
-  // Seguimiento de agentes: repos[repo] = { workflowRuns: [...], pullRequests: [{...getPull, files, checks}] }
+  //  Agent follow-up: repos[repo] = { workflowRuns: [...], pullRequests: [{...getPull, files, checks}] }
   async listWorkflowRuns({ repo }) {
     this.calls.push(['listWorkflowRuns', repo]);
     return [...(this.#repo(repo).workflowRuns ?? [])];

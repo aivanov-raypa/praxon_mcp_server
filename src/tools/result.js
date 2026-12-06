@@ -1,10 +1,10 @@
 import { compactar } from './compact.js';
 
 /**
- * Resultado de una herramienta tal y como se le devuelve al modelo. Si lleva `_imagen` ({ mediaType, base64 }) se manda como
- * bloque de imagen (el modelo la ve) seguido de un bloque de texto con el resto de campos; si no, es el JSON de siempre,
- * compactado (ver compact.js). Si aun así supera el tope, NO se corta el JSON a la mitad (el modelo recibiría un trozo roto):
- * se acortan los textos largos y se limitan las listas, con una marca de lo recortado, hasta que quepa.
+ * Result of a tool as it is returned to the model. If it carries `_imagen` ({ mediaType, base64 }) it is sent as an
+ * image block (the model sees it) followed by a text block with the remaining fields; otherwise it is the usual JSON,
+ * compacted (see compact.js). If it still exceeds the cap, the JSON is NOT cut in half (the model would receive a broken piece):
+ * long texts are shortened and lists are limited, with a mark of what was trimmed, until it fits.
  */
 const PASOS = [
   { maxStr: 2500 },
@@ -36,7 +36,7 @@ export function serializeResult(out, maxChars = 8000) {
   return ajustar(out, maxChars);
 }
 
-/** Texto plano de un resultado serializado (para logs): las imágenes se resumen como "[imagen]". */
+/** Plain text of a serialized result (for logs): images are summarized as "[imagen]". */
 export function resultText(content) {
   if (typeof content === 'string') return content;
   return (content ?? []).map((b) => (b.type === 'text' ? b.text : '[imagen]')).join(' ');

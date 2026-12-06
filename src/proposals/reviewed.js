@@ -6,9 +6,9 @@ const MAX_SEEN = 1000;
 export const MAX_ATTEMPTS = 3;
 
 /**
- * Registro del vigilante de tickets nuevos: desde cuándo mira (marca de corte) y qué tickets ya ha revisado.
- * Sin fichero previo, la marca de corte es "ahora" (o `from`): nunca se revisa el histórico de golpe.
- * Se guarda en JSON (si hay ruta) para que un reinicio no repita ni se salte tickets.
+ * Registry of the new-ticket watcher: since when it watches (cutoff mark) and which tickets it has already reviewed.
+ * With no prior file, the cutoff mark is "now" (or `from`): the history is never reviewed all at once.
+ * Stored as JSON (if there is a path) so a restart neither repeats nor skips tickets.
  */
 export class ReviewedStore {
   #path;
@@ -22,7 +22,7 @@ export class ReviewedStore {
       try {
         data = JSON.parse(readFileSync(path, 'utf8'));
       } catch {
-        /* primera vez o fichero ilegible */
+        /*  first time or unreadable file */
       }
     }
     if (data && typeof data.desde === 'string' && !Number.isNaN(Date.parse(data.desde))) {
@@ -31,7 +31,7 @@ export class ReviewedStore {
       const start = from && !Number.isNaN(Date.parse(from)) ? new Date(from).toISOString() : new Date(now()).toISOString();
       this.#data = { desde: start, vistos: {}, intentos: {}, revisiones: {} };
       if (path) {
-        // Se fija ya: si el servidor se reinicia antes de la primera revisión, no se pierden los tickets creados entre medias.
+        //  Set right away: if the server restarts before the first review, tickets created in between are not lost.
         mkdirSync(dirname(path), { recursive: true });
         writeFileSync(path, JSON.stringify(this.#data), 'utf8');
       }
@@ -46,15 +46,15 @@ export class ReviewedStore {
     return id in this.#data.vistos || (this.#data.intentos[id] ?? 0) >= MAX_ATTEMPTS;
   }
 
-  /** Cuándo se revisó por última vez (ISO), o null si no consta (nunca, o ya olvidado). */
+  /** When it was last reviewed (ISO), or null if not recorded (never, or already forgotten). */
   reviewedAt(id) {
     return this.#data.vistos[id] ?? null;
   }
 
   /**
-   * ¿Hay que volver a revisar un ticket ya revisado porque alguien ha comentado después? Solo si ya se revisó, el último
-   * comentario no es del propio asistente y es posterior a la revisión, ha pasado el enfriamiento y no se ha agotado el
-   * máximo de re-revisiones de ese ticket (evita bucles y gasto).
+   * Does an already-reviewed ticket need re-reviewing because someone commented afterwards? Only if it was already reviewed, the last
+   * comment is not from the assistant itself and is later than the review, the cooldown has passed and that ticket's maximum
+   * re-reviews has not been reached (avoids loops and spending).
    */
   canRereview(id, ultimoComentario, now, { cooldownMs = 0, max = 3 } = {}) {
     const hecho = this.reviewedAt(id);
@@ -64,7 +64,7 @@ export class ReviewedStore {
     return (this.#data.revisiones[id] ?? 0) < max;
   }
 
-  /** Anota una re-revisión de este ticket. */
+  /** Records a re-review of this ticket. */
   noteRereview(id) {
     this.#data.revisiones[id] = (this.#data.revisiones[id] ?? 0) + 1;
   }
@@ -78,13 +78,13 @@ export class ReviewedStore {
     }
   }
 
-  /** Cuenta un fallo; devuelve los intentos acumulados. */
+  /** Counts a failure; returns the accumulated attempts. */
   fail(id) {
     this.#data.intentos[id] = (this.#data.intentos[id] ?? 0) + 1;
     return this.#data.intentos[id];
   }
 
-  /** Adelanta la marca de corte (nunca hacia atrás). */
+  /** Advances the cutoff mark (never backwards). */
   advance(iso) {
     if (iso && Date.parse(iso) > Date.parse(this.#data.desde)) this.#data.desde = new Date(iso).toISOString();
   }

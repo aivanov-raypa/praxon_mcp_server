@@ -12,7 +12,7 @@ const TIPO_TXT = { manual: 'manual', bi: 'del BI', hito: 'hito' };
 const SENTIDO = { subir: 'increase', bajar: 'decrease' };
 const METODO = { ratio: 'ratio', progreso: 'progress' };
 
-/** KR tal como lo describe el modelo (en español) → forma que acepta MyRAYPA. Solo se envía lo indicado. */
+/** KR as described by the model (in Spanish) → shape accepted by MyRAYPA. Only what was specified is sent. */
 const krCampos = {
   titulo: z.string().min(3).max(200).describe('Qué se mide, en una frase'),
   descripcion: z.string().max(1000).optional(),
@@ -52,21 +52,21 @@ const validarKr = (k) => {
 const krNuevo = z.object(krCampos);
 const krCambio = z.object({ krId, ...Object.fromEntries(Object.entries(krCampos).map(([k, v]) => [k, v.optional()])) });
 
-/** Prefijo común de las acciones delicadas: el texto de confirmación dice con claridad qué se hace y a quién afecta. */
+/** Common prefix for sensitive actions: the confirmation text states clearly what is done and who it affects. */
 const delicada = (texto) => `Acción delicada · ${texto}`;
 
 const cargar = async (client, objetivo) => client.okrObjective(objetivo);
 const ETAPA_BORRADOR = (o) => String(o.status ?? '').startsWith('pendiente');
 const quien = (o) => (o.owner ? `de ${o.owner}` : '');
 
-/** Nombres de personas para el texto de confirmación (el modelo maneja ids; el usuario tiene que ver nombres). */
+/** People's names for the confirmation text (the model handles ids; the user needs to see names). */
 async function nombres(client, ids) {
   const dir = await client.okrDirectory({});
   const by = new Map((dir.people ?? []).map((p) => [p.id, p.name]));
   return ids.map((x) => by.get(x) ?? x);
 }
 
-/** Nivel de aprobación que le toca al usuario en ese objetivo, según su bandeja (N2 solo si está en la de segundo nivel). */
+/** Approval level that applies to the user on that objective, based on their inbox (N2 only if it is in the second-level one). */
 async function nivelDe(client, objetivo) {
   const b = await client.okrApprovals({});
   return (b.pendingAsN2 ?? []).some((o) => o.id === objetivo) ? 'n2' : 'n1';
@@ -80,11 +80,11 @@ const respuesta = (r) => ({
 });
 
 /**
- * Gestión de OKR: crear, editar, asignar, aprobar, devolver, cerrar, trasladar y borrar borradores.
- * Todo con confirmación (nunca se ejecuta directo). Las acciones delicadas (aprobar, devolver, cerrar, trasladar, borrar,
- * verificar hitos) llevan la confirmación reforzada: el texto indica exactamente qué objetivo y a quién afecta, y el modelo
- * las propone de una en una. Quién puede hacer qué lo decide MyRAYPA con el usuario que habla.
- * Fuera de alcance, a propósito: administración del módulo (KPIs, ajustes, importación, depuración, responsables, cierre de trimestre).
+ * OKR management: create, edit, assign, approve, return, close, move and delete drafts.
+ * Everything requires confirmation (never executed directly). Sensitive actions (approve, return, close, move, delete,
+ * verify milestones) use reinforced confirmation: the text states exactly which objective and whom it affects, and the model
+ * proposes them one at a time. Who can do what is decided by MyRAYPA as the user who is speaking.
+ * Out of scope, on purpose: module administration (KPIs, settings, import, cleanup, owners, quarter close).
  */
 export function okrGestionTools(client) {
   const connector = 'okr';
@@ -191,7 +191,7 @@ export function okrGestionTools(client) {
       execute: async (a) => respuesta(await client.okrSetProject(a.objetivoId, a.proyectoId)),
     }),
 
-    // ───────────── acciones delicadas: confirmación reforzada ─────────────
+    // ───────────── sensitive actions: reinforced confirmation ─────────────
     defineTool({
       connector,
       name: 'aprobar_objetivo',
@@ -298,7 +298,7 @@ export function okrGestionTools(client) {
       execute: async (a) => respuesta(await client.okrVerify(a.krId, a.verificado)),
     }),
 
-    // ───────────── revisión con IA (solo lectura) ─────────────
+    // ───────────── AI review (read-only) ─────────────
     defineTool({
       connector,
       name: 'revisar_objetivo',

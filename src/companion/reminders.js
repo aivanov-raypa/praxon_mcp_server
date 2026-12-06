@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { ownerKey } from '../engine/identity.js';
 import { z } from 'zod';
 import { defineTool } from '../tools/registry.js';
 
@@ -10,9 +11,9 @@ const KEEP_DONE_MS = 7 * 86_400_000;
 export class ReminderError extends Error {}
 
 /**
- * Recordatorios y compromisos del usuario ("recuérdame revisar esto a las 9"). Son datos de Praxon (no tocan MyRAYPA).
- * Estados: pendiente | avisado | cancelado. Se avisan por voz en la app mientras está abierta; si no hay conexión,
- * quedan pendientes y se entregan al volver a conectar.
+ * User reminders and commitments ("recuérdame revisar esto a las 9"). They are Praxon data (they don't touch MyRAYPA).
+ * States: pendiente | avisado | cancelado. They are announced by voice in the app while it is open; if there is no connection,
+ * they stay pending and are delivered on reconnect.
  */
 export class ReminderStore {
   #path;
@@ -28,7 +29,7 @@ export class ReminderStore {
         const d = JSON.parse(readFileSync(path, 'utf8'));
         if (Array.isArray(d)) this.#items = d;
       } catch {
-        /* primera vez o ilegible */
+        /*  first time or unreadable */
       }
     }
   }
@@ -37,7 +38,7 @@ export class ReminderStore {
     return this.#items.filter((r) => r.owner === owner && (todos || r.estado === 'pendiente')).sort((a, b) => a.due.localeCompare(b.due)).map((r) => ({ ...r }));
   }
 
-  /** Valida y calcula la hora: `cuando` (ISO con zona) o `enMinutos`. */
+  /** Validates and computes the time: `cuando` (ISO with zone) or `enMinutos`. */
   check({ texto, cuando, enMinutos }, owner) {
     const t = String(texto ?? '').trim();
     if (t.length < 3) throw new ReminderError('El recordatorio es demasiado corto.');
@@ -71,7 +72,7 @@ export class ReminderStore {
     return { ...r };
   }
 
-  /** Pendientes cuya hora ya llegó (de todos, o de un dueño). */
+  /** Pending ones whose time has arrived (for everyone, or for one owner). */
   due(owner = null) {
     const now = this.#now();
     return this.#items.filter((r) => r.estado === 'pendiente' && Date.parse(r.due) <= now && (owner == null || r.owner === owner)).map((r) => ({ ...r }));
@@ -99,10 +100,10 @@ export class ReminderStore {
   }
 }
 
-/** Avisa de los recordatorios que vencen: a las conexiones del dueño; sin conexión, quedan para cuando vuelva. */
+/** Announces the reminders that are due: to the owner's connections; with no connection, they wait until the owner returns. */
 export class ReminderService {
   #store;
-  #deliver; // (owner, mensaje) -> nº de conexiones a las que llegó
+  #deliver; //  (owner, message) -> number of connections it reached
   #timer = null;
 
   constructor({ store, deliver, everyMs = 15_000 }) {
@@ -122,7 +123,7 @@ export class ReminderService {
     return n;
   }
 
-  /** Al conectar una app: entrega lo que venció mientras estaba desconectada. */
+  /** When an app connects: delivers what came due while it was disconnected. */
   async flush(owner, emit) {
     for (const r of this.#store.due(owner)) {
       emit({ type: 'reminder', id: r.id, texto: r.texto });
@@ -142,10 +143,9 @@ export class ReminderService {
   }
 }
 
-const ownerOf = (session) => session?.email ?? session?.user ?? 'desconocido';
 const fmt = (iso) => new Intl.DateTimeFormat('es-ES', { dateStyle: 'full', timeStyle: 'short', timeZone: 'Europe/Madrid' }).format(new Date(iso));
 
-/** Herramientas (riesgo local: solo tocan datos de Praxon, sin confirmación). */
+/** Tools (local risk: they only touch Praxon data, no confirmation). */
 export function reminderTools({ store }) {
   const connector = 'praxon';
   return [
@@ -160,7 +160,7 @@ export function reminderTools({ store }) {
         .refine((a) => (a.cuando != null) !== (a.enMinutos != null), { message: 'indica cuando o enMinutos, uno solo' }),
       execute: async (a, { session }) => {
         try {
-          const r = await store.add(ownerOf(session), a);
+          const r = await store.add(ownerKey(session), a);
           return { creado: true, id: r.id, para: fmt(r.due) };
         } catch (e) {
           if (e instanceof ReminderError) throw new Error(e.message);
@@ -174,7 +174,7 @@ export function reminderTools({ store }) {
       risk: 'local',
       description: 'Lista los recordatorios pendientes del usuario (con su id).',
       input: z.object({}),
-      execute: async (_a, { session }) => ({ recordatorios: store.list(ownerOf(session)).map((r) => ({ id: r.id, texto: r.texto, para: fmt(r.due) })) }),
+      execute: async (_a, { session }) => ({ recordatorios: store.list(ownerKey(session)).map((r) => ({ id: r.id, texto: r.texto, para: fmt(r.due) })) }),
     }),
     defineTool({
       connector,
@@ -184,7 +184,7 @@ export function reminderTools({ store }) {
       input: z.object({ id: z.string().min(1).max(20) }),
       execute: async (a, { session }) => {
         try {
-          await store.cancel(ownerOf(session), a.id);
+          await store.cancel(ownerKey(session), a.id);
           return { cancelado: true };
         } catch (e) {
           if (e instanceof ReminderError) throw new Error(e.message);

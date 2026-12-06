@@ -1,11 +1,11 @@
 /**
- * MyRAYPA simulado en memoria, con datos de ejemplo. Implementa la misma interfaz que HttpMyraypaClient
- * e imita las reglas de la API real (backend/services/assistant): solo se ven los proyectos habilitados,
- * cada proyecto limita lo que se puede hacer (autonomia: consulta < tickets < agentes), los estados son
- * las columnas del proyecto y las prioridades son ninguna/baja/media/alta (no existe "urgente").
+ * In-memory simulated MyRAYPA with sample data. Implements the same interface as HttpMyraypaClient
+ * and mimics the real API rules (backend/services/assistant): only enabled projects are visible,
+ * each project limits what can be done (autonomy: query < tickets < agents), statuses are
+ * the project's columns and priorities are ninguna/baja/media/alta (there is no "urgente").
  */
 import { MyraypaError } from './errors.js';
-import { currentUserEmail } from '../../identity.js';
+import { currentUserEmail } from '../../engine/identity.js';
 
 const NIVEL = { consulta: 0, tickets: 1, agentes: 2 };
 const PRIORIDADES = ['ninguna', 'baja', 'media', 'alta'];
@@ -43,7 +43,7 @@ function rango(inicio, fin) {
 }
 
 const PAGINA_FAKE = 200;
-// PNG de 1x1 píxel: la imagen de ejemplo del modo simulado.
+// 1x1 pixel PNG: the sample image for simulated mode.
 const PNG_1X1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
 function ultimoComentario(tk) {
@@ -52,9 +52,9 @@ function ultimoComentario(tk) {
 }
 
 export class FakeMyraypa {
-  /** Emparejamiento simulado: códigos de un solo uso y dispositivos en memoria. */
-  pairingCodes = new Map(); // código -> email
-  devices = new Map(); // token -> { deviceId, email, username, name, revoked, groups? } (sin groups: todos, como en desarrollo)
+  /** Simulated pairing: single-use codes and in-memory devices. */
+  pairingCodes = new Map(); // code -> email
+  devices = new Map(); // token -> { deviceId, email, username, name, revoked, groups? } (no groups: all, as in development)
   #deviceSeq = 0;
 
   issuePairingCode(email = 'alex@raypa.com', code = 'ABCD2345') {
@@ -75,7 +75,7 @@ export class FakeMyraypa {
     const d = this.devices.get(token);
     return d && !d.revoked ? { ok: true, deviceId: d.deviceId, email: d.email, username: d.username, groups: d.groups ?? ['base', 'tickets', 'agentes', 'google'] } : { ok: false };
   }
-  /** Usuarios con Praxon web habilitado (correo -> { username, groups, webEnabled }). Vacío = nadie. */
+  /** Users with Praxon web enabled (email -> { username, groups, webEnabled }). Empty = nobody. */
   webUsers = new Map();
   async verifyUser(email) {
     const u = this.webUsers.get(String(email ?? '').toLowerCase().trim());
@@ -142,7 +142,7 @@ export class FakeMyraypa {
       { id: 'rm2', titulo: 'Roadmap Incidencias', subtitulo: null, proyectoId: 'incidencias', inicio: null, fin: null, bloques: [], hitos: [] },
     ];
     this.hitosProyecto = { calibraciones: [{ id: 'ph1', titulo: 'Versión 2.0', fecha: '2026-12-01' }], mes: [], incidencias: [] };
-    this.historial = []; // cambios con su origen, para comprobarlos en tests
+    this.historial = []; // changes with their origin, to check them in tests
     this.#nextTicket = 500;
     this.#nextRun = 1;
     this.#nextId = 1;
@@ -195,7 +195,7 @@ export class FakeMyraypa {
     };
   }
 
-  /** OKR simulados (solo lectura), con la forma compacta que devuelve MyRAYPA. */
+  /** Simulated OKRs (read-only), in the compact shape MyRAYPA returns. */
   okr = {
     quarter: '2027-Q1',
     objectives: [
@@ -238,7 +238,7 @@ export class FakeMyraypa {
     const mine = this.okr.objectives.filter((o) => o.quarter === q);
     return { quarter: q, phase: 'en curso', planningOpen: false, planningWindow: { start: '2027-01-01', end: '2027-01-15' }, planningDays: 15, limits: { maxObjectivesPerPerson: 3, maxKrsPerObjective: 5 }, mine: { total: mine.length, proposal: 0, approved: mine.length, closed: 0 } };
   }
-  /** Check-in y hito simulados: aplican las mismas reglas básicas que MyRAYPA (aprobado, tipo de KR, mes). */
+  /** Simulated check-in and milestone: apply the same basic rules as MyRAYPA (approved, KR type, month). */
   okrCalls = [];
   #okrKr(krId) {
     for (const o of this.okr.objectives) {
@@ -546,7 +546,7 @@ export class FakeMyraypa {
     return { ...run };
   }
 
-  // ── Roadmaps e hitos ──
+  // ── Roadmaps and milestones ──
   #roadmap(id) {
     const r = this.roadmaps.find((x) => x.id === id);
     if (!r) throw new MyraypaError('Roadmap no encontrado o no eres su creador ni participante.', 404);
@@ -683,7 +683,7 @@ export class FakeMyraypa {
     return { ok: true, proyecto: p.nombre, hitos: this.hitosProyecto[p.id].map((x) => ({ ...x })) };
   }
 
-  // ── Detalle ampliado, horas, etiquetas, checklist, campos, subtareas, participantes e informes ──
+  // ── Extended detail, hours, labels, checklist, fields, subtasks, participants and reports ──
   #escribe(tk) {
     this.#requiere(this.#proyecto(tk.proyectoId), 'tickets');
   }

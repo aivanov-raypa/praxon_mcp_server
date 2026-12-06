@@ -1,21 +1,21 @@
 /**
- * Ciclo de vida de los agentes de desarrollo, visto desde Praxon.
- * - tick(): sondea GitHub (ejecucion del workflow, pull request) y refleja el avance en el AgentRun de MyRAYPA.
- *   Se sondea porque MyRAYPA y Praxon estan en la red interna y el workflow no puede avisar.
- * - list()/diff(): lo que ve la app en la pantalla Agentes (siempre en vivo desde GitHub).
- * - merge(): fusion del PR atada al SHA revisado y a que el usuario teclee el numero del PR. Solo se llama desde la app
- *   (mensaje agent_merge): no es una herramienta del modelo, asi que no puede hacerse por voz ni por conversacion.
+ * Lifecycle of the development agents, as seen from Praxon.
+ * - tick(): polls GitHub (workflow run, pull request) and reflects progress in the MyRAYPA AgentRun.
+ *   It polls because MyRAYPA and Praxon are on the internal network and the workflow cannot notify them.
+ * - list()/diff(): what the app shows on the Agents screen (always live from GitHub).
+ * - merge(): PR merge tied to the reviewed SHA and to the user typing the PR number. Only called from the app
+ *   (agent_merge message): it is not a model tool, so it cannot be done by voice or by conversation.
  */
 import { baseNoPermitida } from '../integrations/github-merge.js';
 
-/** Columna de "completado" de un proyecto: la de id done o la que se llame completado/finalizado/hecho/terminado. */
+/** A project's "done" column: the one with id done or named completado/finalizado/hecho/terminado. */
 const COLUMNA_FINAL = /complet|finaliz|hecho|terminad|done/i;
 
 export const branchOf = (run) => `praxon/ticket-${run.ticketId}-${run.runId}`;
 
 const ABIERTOS = ['en_cola', 'en_curso', 'bloqueado', 'pendiente_revision'];
 const HISTORICOS = ['completado', 'fallido'];
-/** Resumen del agente sin las líneas que añade el workflow, en una sola línea y recortado en un límite de frase. */
+/** Agent summary without the lines the workflow adds, on a single line and trimmed at a sentence boundary. */
 export function breveResumen(texto, max = 260) {
   const limpio = String(texto ?? '')
     .split('\n')
@@ -31,9 +31,9 @@ export function breveResumen(texto, max = 260) {
 }
 
 /**
- * Texto funcional para el ticket: la sección "Nota para el ticket" de la descripción del PR (la redacta el agente en lenguaje
- * de negocio: qué cambia, cómo probarlo y limitaciones). Va hasta el siguiente encabezado. Texto plano: los comentarios de
- * MyRAYPA se guardan línea a línea, así que se quita el formato Markdown. Devuelve '' si el PR no la trae.
+ * Functional text for the ticket: the "Nota para el ticket" section of the PR description (written by the agent in business
+ * language: what changes, how to test it and limitations). Runs up to the next heading. Plain text: MyRAYPA comments
+ * are stored line by line, so Markdown formatting is stripped. Returns '' if the PR doesn't include it.
  */
 export function notaParaTicket(texto, max = 3000) {
   const lineas = String(texto ?? '').replace(/\r/g, '').split('\n');
@@ -52,7 +52,7 @@ export function notaParaTicket(texto, max = 3000) {
   return `${(salto > max * 0.5 ? corte.slice(0, salto) : corte).trimEnd()}…`;
 }
 
-/** Marca en `pregunta` de una ejecución que se está iterando sobre un PR existente; guarda el id del workflow anterior. */
+/** Marker in a run's `pregunta` indicating it is iterating on an existing PR; stores the previous workflow's id. */
 const ITERANDO = 'Aplicando los cambios pedidos';
 const marcaIteracion = (anterior) => `${ITERANDO} [tras ejecución ${anterior ?? 'ninguna'}]`;
 const iteracionDe = (run) => {
@@ -98,7 +98,7 @@ export class AgentService {
     return Boolean(this.#dispatcher);
   }
 
-  /** Cancelar un agente abierto solo necesita MyRAYPA; cerrar además su pull request necesita el token de escritura de GitHub. */
+  /** Cancelling an open agent only needs MyRAYPA; also closing its pull request needs the GitHub write token. */
   get canCancel() {
     return true;
   }
@@ -120,12 +120,12 @@ export class AgentService {
 
 
   /**
-   * El pull request se ha fusionado (desde la app o directamente en GitHub): el ticket pasa a la columna de completados y se
-   * marca como finalizado. Si el proyecto no tiene una columna reconocible, solo se marca como finalizado. Un fallo aquí no
-   * deshace la fusión: queda en el registro de auditoría.
+   * The pull request has been merged (from the app or directly on GitHub): the ticket moves to the done column and is
+   * marked as finished. If the project has no recognizable column, it is only marked as finished. A failure here does not
+   * undo the merge: it is left in the audit log.
    */
   async #completarTicket(run, user) {
-    const evento = { event: 'agent_ticket_completado', user, runId: run.runId, ticketId: run.ticketId };
+    const evento = { event: 'agent_ticket_completed', user, runId: run.runId, ticketId: run.ticketId };
     try {
       const tk = await this.#myraypa.getTicket(run.ticketId);
       const proyectos = await this.#myraypa.listProjects();
@@ -146,9 +146,9 @@ export class AgentService {
     }
   }
 
-  /** Una pasada de seguimiento. Devuelve cuantos agentes han cambiado de estado. */
+  /** One follow-up pass. Returns how many agents changed state. */
   async tick() {
-    // En pausa no se escribe nada en MyRAYPA: al reanudar, el siguiente sondeo se pone al día con GitHub.
+    //  While paused nothing is written to MyRAYPA: on resume, the next poll catches up with GitHub.
     if (this.#busy || this.#pause?.active) return { omitido: true };
     this.#busy = true;
     let cambios = 0;
@@ -212,8 +212,8 @@ export class AgentService {
   }
 
   /**
-   * Seguimiento de una iteración sobre un PR que ya existe ("pedir cambios"). Aunque el PR esté abierto, el agente sigue
-   * trabajando hasta que termine una ejecución del workflow distinta de la anterior; hasta entonces no está listo para revisar.
+   * Follow-up of an iteration on an existing PR ("pedir cambios"). Even if the PR is open, the agent keeps
+   * working until a workflow run different from the previous one finishes; until then it is not ready for review.
    */
   async #syncIteracion(run, pr, wf, { anterior }, base) {
     const nueva = wf && String(wf.id) !== String(anterior);
@@ -245,7 +245,7 @@ export class AgentService {
     }
   }
 
-  /** Agentes abiertos con su pull request y checks en vivo. */
+  /** Open agents with their pull request and live checks. */
   async list() {
     const runs = await this.#myraypa.listAgentRuns({ estados: ABIERTOS });
     return Promise.all(
@@ -264,7 +264,7 @@ export class AgentService {
     );
   }
 
-  /** Ramas destino permitidas (por defecto solo develop). Si falta la configuración se aplica el valor seguro, nunca "todas". */
+  /** Allowed target branches (only develop by default). If the configuration is missing the safe value applies, never "all". */
   #basesPermitidas() {
     const l = this.#config.MERGE_ALLOWED_BASES;
     return Array.isArray(l) && l.length ? l : ['develop'];
@@ -300,8 +300,8 @@ export class AgentService {
   }
 
   /**
-   * "Pedir cambios": relanza el agente sobre la MISMA rama del pull request con el comentario del usuario. Sigue siendo un
-   * pull request que el usuario debe revisar y fusionar él (la fusión va atada al SHA, que cambiará). Solo desde la app.
+   * "Pedir cambios": relaunches the agent on the SAME pull request branch with the user's comment. It is still a
+   * pull request that the user must review and merge themselves (the merge is tied to the SHA, which will change). App only.
    */
   async requestChanges({ runId, feedback, user }) {
     const evento = { event: 'agent_request_changes', user, runId };
@@ -332,7 +332,7 @@ export class AgentService {
           feedback: texto,
         });
       } catch (err) {
-        await this.#patch(run, { estado: 'pendiente_revision', pregunta: null }); // el PR sigue como estaba
+        await this.#patch(run, { estado: 'pendiente_revision', pregunta: null }); //  the PR stays as it was
         throw new AgentError(`No he podido lanzar el agente (${err.message}).`);
       }
       await this.#audit.record({ ...evento, ok: true });
@@ -345,7 +345,7 @@ export class AgentService {
     }
   }
 
-  /** Historial: agentes terminados (fusionados o fallidos), del más reciente al más antiguo. Solo datos de MyRAYPA; el PR se consulta en el detalle. */
+  /** History: finished agents (merged or failed), from newest to oldest. MyRAYPA data only; the PR is queried in the detail view. */
   async history({ limit = 30 } = {}) {
     const n = Math.min(Math.max(Number(limit) || 30, 1), 100);
     const runs = await this.#myraypa.listAgentRuns({ estados: HISTORICOS, limit: n });
@@ -366,7 +366,7 @@ export class AgentService {
     );
   }
 
-  /** Fusiona. `sha` es el que la app mostro al usuario y `numero` el numero de PR que el usuario ha tecleado. */
+  /** Merges. `sha` is the one the app showed the user and `numero` the PR number the user typed. */
   async merge({ runId, sha, numero, user }) {
     const evento = { event: 'agent_merge', user, runId };
     try {
@@ -381,7 +381,7 @@ export class AgentService {
       await this.#merger.mergePull({ repo: run.repo, number: pr.numero, sha: pr.sha, titulo: pr.titulo, allowedBases: this.#basesPermitidas() });
       await this.#patch(run, { estado: 'completado' });
       const ticketCompletado = await this.#completarTicket(run, user);
-      // Dejar constancia en el ticket. La confirmación de la fusión ya cubre este comentario; si falla, la fusión sigue siendo válida.
+      //  Leave a record on the ticket. The merge confirmation already covers this comment; if it fails, the merge is still valid.
       const comentado = await this.#comentar(run, pr, user);
       await this.#audit.record({ ...evento, ok: true, comentado, ticketCompletado });
       this.#onChange();
@@ -393,9 +393,9 @@ export class AgentService {
   }
 
   /**
-   * Cierra un agente abierto (en cola, en curso, bloqueado o pendiente de revisión): para la ejecución de GitHub si sigue
-   * en marcha, cierra el pull request SIN fusionar si se pide, y lo marca como cancelado en MyRAYPA (deja de salir en los
-   * abiertos). `numero` es el PR que el usuario ha visto en la app; al cerrar el PR debe coincidir con el real.
+   * Closes an open agent (queued, running, blocked or pending review): stops the GitHub run if it is still
+   * running, closes the pull request WITHOUT merging if requested, and marks it as cancelled in MyRAYPA (it stops showing among
+   * the open ones). `numero` is the PR the user saw in the app; when closing the PR it must match the real one.
    */
   async cancel({ runId, user, numero = null, cerrarPr = false }) {
     const evento = { event: 'agent_cancel', user, runId, cerrarPr };
@@ -423,7 +423,7 @@ export class AgentService {
       try {
         await this.#myraypa.cancelAgentRun(runId, { type: 'voice-assistant', user, sessionId: `cancel-${runId}` });
       } catch (err) {
-        // Con el PR ya cerrado, el seguimiento automático lo pasará solo a fallido; no se deshace nada.
+        //  With the PR already closed, automatic follow-up will move it to failed on its own; nothing is undone.
         if (prCerrado === null) throw err;
         aviso = 'El pull request se ha cerrado, pero MyRAYPA no ha confirmado la cancelación: el agente se actualizará en unos segundos.';
       }
@@ -437,8 +437,8 @@ export class AgentService {
   }
 
   /**
-   * Comentario en el ticket tras fusionar, en lenguaje funcional: qué cambia, cómo probarlo y limitaciones (la "Nota para el
-   * ticket" que redacta el agente). Si el PR no la trae, un resumen breve sin detalle técnico.
+   * Comment on the ticket after merging, in functional language: what changes, how to test it and limitations (the "Nota para el
+   * ticket" written by the agent). If the PR doesn't include it, a short summary without technical detail.
    */
   async #comentar(run, pr, user) {
     const nota = notaParaTicket(pr.resumen);

@@ -139,7 +139,7 @@ App → servidor: `{ "type": "usage_get", "refresh"?: true }`. Servidor → app:
 
 ## Paneles del menú (`panel_get`, `panel_action`)
 
-El menú de la app tiene cinco secciones propias de Praxon, que son una lista estructurada que construye el servidor (`src/panels.js`): `hoy` (lo que Praxon tiene pendiente: pull requests listos, propuestas y recordatorios), `audit`, `devices`, `tools` y `status`. No hay pantallas que repliquen MyRAYPA (tickets, proyectos), el correo ni el calendario: eso se consulta hablando con Praxon.
+El menú de la app tiene cinco secciones propias de Praxon, que son una lista estructurada que construye el servidor (`src/server/panels.js`): `hoy` (lo que Praxon tiene pendiente: pull requests listos, propuestas y recordatorios), `audit`, `devices`, `tools` y `status`. No hay pantallas que repliquen MyRAYPA (tickets, proyectos), el correo ni el calendario: eso se consulta hablando con Praxon.
 
 App → servidor: `{ "type": "panel_get", "panel": "audit", "filtros"?: { "event": "tool_call", "texto": "…" } }`. Servidor → app: `panel` con `titulo`, `resumen`, `filtros` (cada uno con `id`, `etiqueta`, `tipo` `opciones` o `texto`, `actual` y `opciones`), `secciones` (`titulo?` y `filas` con `id`, `titulo`, `detalle`, `estado` `ok|aviso|error|info` y `acciones`) y `vacio`. Los valores de los filtros se validan en el servidor y se devuelven ya saneados en `actual`. Si el usuario no puede ver el panel: `panel_error` con `message`.
 

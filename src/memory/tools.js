@@ -3,8 +3,8 @@ import { defineTool } from '../tools/registry.js';
 import { MAX_TEXTO } from './store.js';
 
 /**
- * Notas permanentes del usuario. Guardar y borrar son herramientas de escritura: pasan por la confirmación de la conversación
- * (el usuario ve el texto exacto) y se auditan. La revisión automática no las tiene en su lista de permitidas.
+ * The user's permanent notes. Saving and deleting are write tools: they go through the conversation's confirmation
+ * (the user sees the exact text) and are audited. The automatic review doesn't have them in its allowed list.
  */
 export function memoryTools({ memory }) {
   const connector = 'praxon';

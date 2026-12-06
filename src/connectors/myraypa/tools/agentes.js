@@ -3,8 +3,8 @@ import { defineTool } from '../../../tools/registry.js';
 import { originOf, ticketId } from './shared.js';
 
 /**
- * Agentes de desarrollo. Cada agente trabaja en el runner interno, entrega siempre un pull request
- * y nunca mergea ni despliega. Aqui solo se lanza, se consulta y se cancela.
+ * Development agents. Each agent works on the internal runner, always delivers a pull request
+ * and never merges or deploys. Here they are only launched, queried and cancelled.
  */
 export function agentesTools(client, github) {
   const connector = 'myraypa';
@@ -35,7 +35,7 @@ export function agentesTools(client, github) {
             descripcion: tk?.descripcion ?? '',
           });
         } catch (err) {
-          // No dejar un AgentRun huérfano en cola si el workflow no se ha podido lanzar.
+          // Do not leave an orphaned AgentRun in the queue if the workflow could not be launched.
           await client.cancelAgentRun(run.runId, originOf(session)).catch(() => {});
           throw err;
         }

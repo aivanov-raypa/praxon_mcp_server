@@ -1,11 +1,11 @@
 import { ReviewScope } from './scope.js';
 
 /**
- * Vigilante de tickets nuevos: cada pocos minutos pregunta a MyRAYPA qué tickets se han creado desde la marca de corte
- * y revisa solo los nuevos que ya "se han asentado" (llevan unos minutos creados, por si se edita justo después).
- * No necesita que MyRAYPA avise a Praxon, y al arrancar recoge lo que se creó mientras estaba apagado.
- * También vuelve a mirar un ticket ya revisado si alguien lo comenta después (con enfriamiento y máximo de veces).
- * La revisión de cada lote es la misma de siempre: solo consulta y propone, nada se ejecuta sin aprobación.
+ * New-ticket watcher: every few minutes it asks MyRAYPA which tickets have been created since the cutoff mark
+ * and reviews only the new ones that have "settled" (created a few minutes ago, in case they are edited right after).
+ * It doesn't need MyRAYPA to notify Praxon, and on startup it picks up what was created while it was off.
+ * It also looks again at an already-reviewed ticket if someone comments on it later (with cooldown and maximum count).
+ * The review of each batch is the usual one: it only queries and proposes, nothing runs without approval.
  */
 export class TicketWatcher {
   #myraypa;
@@ -29,7 +29,7 @@ export class TicketWatcher {
     this.#onBriefing = onBriefing;
   }
 
-  /** Última fecha de creación de la parte inicial ya resuelta (los más antiguos primero). */
+  /** Latest creation date of the already-resolved initial portion (oldest first). */
   #resolvedUntil(tickets) {
     let last = null;
     for (const t of tickets) {
@@ -39,7 +39,7 @@ export class TicketWatcher {
     return last;
   }
 
-  /** Una pasada. Devuelve un resumen de lo hecho (para logs y tests). */
+  /** One pass. Returns a summary of what was done (for logs and tests). */
   async tick() {
     if (this.#busy || this.#triage.running) return { omitido: true };
     this.#busy = true;
@@ -50,7 +50,7 @@ export class TicketWatcher {
       const tickets = all.filter((t) => t.creado);
 
       const ready = tickets.filter((t) => !this.#reviewed.isDone(t.id) && now - Date.parse(t.creado) >= settleMs);
-      // Los nuevos primero; después, los ya revisados con un comentario nuevo. Todo en un lote acotado.
+      //  New ones first; then already-reviewed ones with a new comment. All in one bounded batch.
       const comentados = await this.#scope.commented().catch((err) => (console.error('[vigilante]', 'comentarios:', err.message), []));
       const batch = [...ready.map((t) => ({ id: t.id, titulo: t.titulo, proyecto: t.proyecto })), ...comentados].slice(0, this.#config.TRIAGE_WATCH_BATCH);
       let revisados = 0;
@@ -83,7 +83,7 @@ export class TicketWatcher {
     const run = () => this.tick().catch((err) => console.error('[vigilante]', err.message));
     this.#timer = setInterval(run, this.#config.TRIAGE_WATCH_MINUTES * 60_000);
     this.#timer.unref();
-    this.#first = setTimeout(run, 5_000); // al arrancar, recoge lo creado mientras estaba apagado
+    this.#first = setTimeout(run, 5_000); //  on startup, picks up what was created while it was off
     this.#first.unref();
   }
 

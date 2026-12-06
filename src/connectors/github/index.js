@@ -5,8 +5,8 @@ import { GithubReadError, slice } from '../../integrations/github-read.js';
 const proyectoId = z.string().min(1).describe('Identificador del proyecto (ver myraypa_listar_proyectos). El repositorio lo determina el proyecto.');
 
 /**
- * Codigo de los proyectos, solo lectura. El modelo nunca indica el repositorio: se resuelve desde el proyecto,
- * y solo si el proyecto tiene repositorio y permite al asistente consultar el codigo.
+ * Project code, read-only. The model never specifies the repository: it is resolved from the project,
+ * and only if the project has a repository and allows the assistant to read the code.
  */
 export function createGithubConnector({ client, reader }) {
   const connector = 'github';

@@ -1,7 +1,7 @@
 /**
- * Generador de PDF sencillo y sin dependencias para los documentos que Praxon deja en los tickets: título, párrafos,
- * encabezados (#, ##, ###), listas, citas, bloques de código y reglas. Solo texto (Helvetica y Courier, codificación
- * WinAnsi: vale para castellano). Es deliberadamente simple: lo importante es que el PDF sea válido y legible.
+ * Simple, dependency-free PDF generator for the documents Praxon leaves on tickets: title, paragraphs,
+ * headings (#, ##, ###), lists, quotes, code blocks and rules. Text only (Helvetica and Courier, encoding
+ * WinAnsi: fine for Spanish). Deliberately simple: what matters is that the PDF is valid and readable.
  */
 const W = 595.28;
 const H = 841.89;
@@ -9,7 +9,7 @@ const MARGEN = 56;
 const ANCHO = W - 2 * MARGEN;
 const PIE = 40;
 
-// Anchos de Helvetica (por mil) para ASCII 32..126; las letras acentuadas miden igual que la base.
+// Helvetica widths (per thousand) for ASCII 32..126; accented letters are as wide as the base letter.
 const HELV = [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584];
 const BASE = (c) => c.normalize('NFD').replace(/[̀-ͯ]/g, '');
 const WINANSI = { '€': 0x80, '…': 0x85, '‘': 0x91, '’': 0x92, '“': 0x93, '”': 0x94, '•': 0x95, '–': 0x96, '—': 0x97 };
@@ -17,7 +17,7 @@ const WINANSI = { '€': 0x80, '…': 0x85, '‘': 0x91, '’': 0x92, '“': 0x9
 function codigo(ch) {
   if (WINANSI[ch]) return WINANSI[ch];
   const n = ch.codePointAt(0);
-  return n >= 32 && n <= 255 && n !== 127 ? n : 63; // "?" para lo que no se pueda representar
+  return n >= 32 && n <= 255 && n !== 127 ? n : 63; // "?" for anything that cannot be represented
 }
 
 function ancho(texto, tam, fuente) {
@@ -33,14 +33,14 @@ function ancho(texto, tam, fuente) {
 
 const hex = (texto) => [...texto].map((ch) => codigo(ch).toString(16).padStart(2, '0')).join('');
 
-/** Parte un texto en líneas que caben en `max` puntos. */
+/** Splits a text into lines that fit in `max` points. */
 function envolver(texto, tam, fuente, max) {
   const lineas = [];
   for (const parrafo of texto.split('\n')) {
     let actual = '';
     for (const palabra of parrafo.split(/\s+/).filter(Boolean)) {
       let p = palabra;
-      while (ancho(p, tam, fuente) > max) { // palabra más larga que la línea: se corta
+      while (ancho(p, tam, fuente) > max) { // word longer than the line: it gets split
         let i = p.length;
         while (i > 1 && ancho(p.slice(0, i), tam, fuente) > max) i -= 1;
         if (actual) { lineas.push(actual); actual = ''; }
@@ -105,7 +105,7 @@ export function markdownToPdf({ titulo, markdown, autor = 'Praxon', fecha = new 
     bloque(limpiarInline(t), { despues: 4 });
   }
 
-  // Pie de página con el número de página (se conoce el total al final).
+  // Page footer with the page number (the total is only known at the end).
   const total = paginas.length;
   paginas.forEach((p, i) => {
     p.push(`0.75 G 0.5 w ${MARGEN} ${MARGEN + 12} m ${W - MARGEN} ${MARGEN + 12} l S`);
@@ -114,7 +114,7 @@ export function markdownToPdf({ titulo, markdown, autor = 'Praxon', fecha = new 
     p.push(`BT /F1 8 Tf 0.45 0.45 0.45 rg ${(W - MARGEN - ancho(num, 8, 'F1')).toFixed(2)} ${MARGEN} Td <${hex(num)}> Tj ET`);
   });
 
-  // Objetos: 1 catálogo, 2 páginas, 3-5 fuentes, 6 info, después (página, contenido) por cada página.
+  // Objects: 1 catalog, 2 pages, 3-5 fonts, 6 info, then (page, content) for each page.
   const objetos = [];
   const idPagina = (i) => 7 + i * 2;
   objetos[1] = '<< /Type /Catalog /Pages 2 0 R >>';

@@ -8,13 +8,13 @@ const PARTS = new Intl.DateTimeFormat('en-CA', {
   minute: '2-digit',
 });
 
-/** Fecha y hora de Madrid de un instante: { date: '2026-10-23', time: '08:30' }. */
+/** Madrid date and time of an instant: { date: '2026-10-23', time: '08:30' }. */
 export function madridParts(ms) {
   const p = Object.fromEntries(PARTS.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
   return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
 }
 
-/** Lanza la revision a las horas indicadas (hora de Madrid, "HH:MM"), como mucho una vez por hora y dia. */
+/** Runs the review at the given times (Madrid time, "HH:MM"), at most once per hour and day. */
 export class TriageScheduler {
   #times;
   #run;

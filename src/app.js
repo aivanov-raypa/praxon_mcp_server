@@ -1,6 +1,25 @@
 import { JsonlAudit } from './audit/log.js';
-import { buildSystemPrompt } from './prompts.js';
-import { hasGroup } from './tools/groups.js';
+import { ownerKey } from './engine/identity.js';
+import { PgAudit } from './audit/pg.js';
+import { withIdentityContext } from './audit/context.js';
+import { AlertService, withAlerts } from './alerts/alerts.js';
+import { createMailer } from './admin/mailer.js';
+import { createPool } from './db/pool.js';
+import { createAdmin } from './admin/index.js';
+import { createSalesforceConnector } from './connectors/salesforce/index.js';
+import { createKnowledge } from './knowledge/index.js';
+import { FakeSalesforce } from './connectors/salesforce/fake.js';
+import { HttpSalesforce } from './connectors/salesforce/http_client.js';
+import { SalesforceOAuth } from './connectors/salesforce/oauth.js';
+import { PgOAuthStore } from './connectors/salesforce/oauth_store.js';
+import { createOAuthHandler } from './connectors/salesforce/oauth_routes.js';
+import { RateLimiter } from './server/rate_limiter.js';
+import { clientIp } from './server/client-ip.js';
+import { PgConversationStore } from './conversation/pg.js';
+import { PgTicketStore, TicketVerifier } from './auth/ticket.js';
+import { buildSystemPrompt } from './engine/prompts.js';
+import { buildServicePrompt } from './engine/service_prompt.js';
+import { hasGroup, isSalesforce } from './tools/groups.js';
 import { HttpMyraypaClient } from './connectors/myraypa/client.js';
 import { FakeMyraypa } from './connectors/myraypa/fake.js';
 import { createMyraypaConnector } from './connectors/myraypa/index.js';
@@ -14,11 +33,11 @@ import { ElevenLabsVoice } from './voice/elevenlabs.js';
 import { ElevenLabsScribe } from './voice/stt.js';
 import { AnthropicModel } from './model/anthropic.js';
 import { ScriptedModel } from './model/scripted.js';
-import { Orchestrator } from './orchestrator.js';
-import { createServer } from './server.js';
+import { Orchestrator } from './engine/orchestrator.js';
+import { createServer } from './server/server.js';
 import { ToolRegistry } from './tools/registry.js';
 import { ToolControl } from './tools/control.js';
-import { createPanels } from './panels.js';
+import { createPanels } from './server/panels.js';
 import { PauseSwitch } from './safety/pause.js';
 import { BudgetGuard, GuardedModel } from './safety/budget.js';
 import { ProposalStore } from './proposals/store.js';
@@ -42,10 +61,30 @@ import { contextoTools } from './agents/contexto.js';
 import { MemoryStore } from './memory/store.js';
 import { memoryTools } from './memory/tools.js';
 
-/** Monta todas las piezas segun la configuracion. Los `overrides` permiten sustituirlas en los tests. */
+/** Wires up all the pieces according to the config. `overrides` lets tests replace them. */
 export function createApp(config, overrides = {}) {
-  const audit = overrides.audit ?? new JsonlAudit(config.AUDIT_LOG_PATH, { textMax: config.AUDIT_TEXT_MAX_CHARS ?? 200 });
-  // Interruptor de emergencia: en pausa no se hace ningún cambio (ver safety/pause.js).
+  const db = overrides.db ?? (config.DATABASE_URL ? createPool(config) : null);
+  // Email alerts watch the audit as it is written (and a failed write is itself an alert). Without ALERT_EMAIL_TO nothing changes.
+  const mailer = overrides.alertMailer ?? createMailer(config);
+  const alerts = new AlertService({ mailer, to: config.ALERT_EMAIL_TO, cooldownMinutes: config.ALERT_COOLDOWN_MINUTES, name: config.ASSISTANT_NAME, now: overrides.now });
+  const baseAudit = withIdentityContext(overrides.audit ?? (db ? new PgAudit(db, { textMax: config.AUDIT_TEXT_MAX_CHARS ?? 200 }) : new JsonlAudit(config.AUDIT_LOG_PATH, { textMax: config.AUDIT_TEXT_MAX_CHARS ?? 200 })));
+  const audit = withAlerts(baseAudit, alerts);
+  const conversations = overrides.conversations ?? (db ? new PgConversationStore(db, { maxMessages: config.MAX_HISTORY_MESSAGES ?? 40 }) : null);
+  const ticketVerifier =
+    overrides.ticketVerifier ??
+    (config.SF_TICKET_PUBLIC_KEY
+      ? new TicketVerifier({
+          publicKey: config.SF_TICKET_PUBLIC_KEY,
+          audience: config.SF_TICKET_AUDIENCE,
+          issuer: config.SF_TICKET_ISSUER,
+          orgId: config.SF_ORG_ID,
+          maxLifetimeSeconds: config.SF_TICKET_MAX_LIFETIME_SECONDS,
+          sessionSeconds: config.SF_SESSION_MAX_MINUTES * 60,
+          allowedOrigins: config.SF_ALLOWED_ORIGINS,
+          store: db ? new PgTicketStore(db) : undefined,
+        })
+      : null);
+  // Emergency switch: while paused, no changes are made (see safety/pause.js).
   const pause = overrides.pause ?? new PauseSwitch(config.PAUSE_PATH, { audit, now: overrides.now });
 
   const myraypa =
@@ -59,7 +98,7 @@ export function createApp(config, overrides = {}) {
   const githubReader = overrides.githubReader ?? (config.GITHUB_READ_TOKEN ? new HttpGithubReader({ token: config.GITHUB_READ_TOKEN }) : null);
   const merger = overrides.merger ?? (config.GITHUB_MERGE_TOKEN ? new HttpGithubMerger({ token: config.GITHUB_MERGE_TOKEN, method: config.GITHUB_MERGE_METHOD }) : null);
   const tracker = overrides.usageTracker ?? new UsageTracker(config.USAGE_PATH, { now: overrides.now });
-  // Tope de gasto diario y límite de llamadas (ver safety/budget.js): todo acceso al modelo pasa por este guardián.
+  // Daily spend cap and call limit (see safety/budget.js): all model access goes through this guard.
   const budget = overrides.budget ?? new BudgetGuard({ tracker, config, audit, now: overrides.now });
   const baseModel =
     overrides.model ??
@@ -95,13 +134,29 @@ export function createApp(config, overrides = {}) {
         })
       : null);
 
-  // Cada sistema nuevo (Salesforce, SAP B1, Google Workspace...) sera otro conector registrado aqui,
-  // con las mismas reglas de riesgo, confirmacion y auditoria.
+  // Every new system (Salesforce, SAP B1, Google Workspace...) will be another connector registered here,
+  // with the same risk, confirmation and audit rules.
   const toolControl = overrides.toolControl ?? new ToolControl(config.TOOLS_DISABLED_PATH);
   const registry = new ToolRegistry().setControl(toolControl).registerConnector(createMyraypaConnector({ client: myraypa, github, config }));
   registry.registerConnector(createOkrConnector({ client: myraypa }));
+  // Salesforce (service agents): the tools run as the signed-in Salesforce user. Without a mode, they do not exist.
+  // With SALESFORCE_MODE=http each user connects their own Salesforce (OAuth); the client then acts with that user's token.
+  const sfOAuth =
+    config.SALESFORCE_MODE === 'http' && db
+      ? (overrides.sfOAuth ??
+        new SalesforceOAuth({
+          cfg: { clientId: config.SF_OAUTH_CLIENT_ID, clientSecret: config.SF_OAUTH_CLIENT_SECRET, redirectUri: config.SF_OAUTH_REDIRECT_URI, loginUrl: config.SF_LOGIN_URL.replace(/\/+$/, '') },
+          store: new PgOAuthStore(db),
+          encryptionKey: config.SF_TOKEN_ENCRYPTION_KEY,
+          now: overrides.now,
+        }))
+      : null;
+  const salesforce = overrides.salesforce ?? (config.SALESFORCE_MODE === 'fake' ? new FakeSalesforce({ now: overrides.now }) : sfOAuth ? new HttpSalesforce({ oauth: sfOAuth, apiVersion: config.SF_API_VERSION }) : null);
+  // Technical knowledge base (RAG): searched only from Salesforce tools, always limited to the case's equipment. See docs/rag.md.
+  const knowledge = overrides.knowledge ?? (config.RAG_ENABLED && db ? createKnowledge({ db, config }) : null);
+  if (salesforce) registry.registerConnector(createSalesforceConnector({ client: salesforce, knowledge }));
   if (githubReader) registry.registerConnector(createGithubConnector({ client: myraypa, reader: githubReader }));
-  // Google (calendario y correo): solo lectura y solo para GOOGLE_OWNER_EMAIL. Nunca se ofrece a la revisión automática.
+  // Google (calendar and mail): read-only and only for GOOGLE_OWNER_EMAIL. Never offered to the automatic review.
   const google =
     overrides.google ??
     (config.GOOGLE_MODE === 'http'
@@ -111,7 +166,7 @@ export function createApp(config, overrides = {}) {
         : null);
   if (google) registry.registerConnector(createGoogleConnector({ client: google, config, now: overrides.now }));
 
-  // Revision automatica: el asistente analiza por su cuenta y deja propuestas; solo se ejecutan si el usuario las aprueba.
+  // Automatic review: the assistant analyzes on its own and leaves proposals; they only run if the user approves them.
   const store = overrides.proposalStore ?? new ProposalStore(config.PROPOSALS_PATH);
   const memory = overrides.memory ?? new MemoryStore(config.MEMORY_PATH);
   const ticketLog = overrides.ticketLog ?? new TicketLog(config.TICKETLOG_PATH, { now: overrides.now });
@@ -131,10 +186,12 @@ export function createApp(config, overrides = {}) {
     registry,
     audit,
     config,
-    // Se reconstruye en cada llamada al modelo: lleva la fecha y el usuario actuales.
-    // La continuidad se fija al empezar la sesión: cambiar el prompt a mitad de conversación invalidaría la caché y el razonamiento previo.
+    // Rebuilt on every model call: it carries the current date and user.
+    // Continuity is fixed when the session starts: changing the prompt mid-conversation would invalidate the cache and the earlier reasoning.
     systemPrompt: (session) => {
-      if (session.continuidad === undefined) session.continuidad = config.CONTINUITY_ENABLED ? continuity.render(session.email ?? session.user, { excludeSessionId: session.id }) : null;
+      // Service agents in Salesforce get their own prompt: no MyRAYPA notes, continuity or tools.
+      if (isSalesforce(session.groups)) return buildServicePrompt({ name: config.ASSISTANT_NAME, user: session.user });
+      if (session.continuidad === undefined) session.continuidad = config.CONTINUITY_ENABLED ? continuity.render(ownerKey(session), { excludeSessionId: session.id }) : null;
       return buildSystemPrompt({ name: config.ASSISTANT_NAME, user: session.user, contexto: session.contextoPR?.texto, memoria: hasGroup({ groups: session.groups }, 'agentes') ? memory.render() : null, continuidad: session.continuidad, google: config.GOOGLE_MODE !== 'off' && hasGroup({ groups: session.groups }, 'google'), okr: hasGroup({ groups: session.groups }, 'okr-consulta') });
     },
     voice,
@@ -158,9 +215,11 @@ export function createApp(config, overrides = {}) {
     ? new AgentService({ myraypa, reader: githubReader, merger, dispatcher: github, audit, config, pause, now: overrides.now, onChange: () => { server?.broadcast({ type: 'agents_changed' }); server?.broadcast(triage.view()); } })
     : null;
   const panels = createPanels({ config, pause, budget, google, myraypa, audit, registry, toolControl, triage, agents, reminderStore, memory, context: { count: (owner) => continuity.count(owner), list: (owner) => continuity.list(owner), forget: async (owner) => { const n = await continuity.clear(owner); server.sessions.forget(owner); return n; } }, connections: () => server?.connections() ?? [], isOwner: (identity) => server.canApprove(identity), now: overrides.now });
-  server = createServer({ config, orchestrator, audit, triage, myraypa, auth: overrides.auth, authLimiter: overrides.authLimiter, stt, voice, agents, usage, panels, onSessionEnd: (session) => config.CONTINUITY_ENABLED && summarizeSession({ model, config, store: continuity, session, owner: session.email ?? session.user }), onConnection: (identity, emit) => reminders?.flush(identity.email ?? identity.user, emit) });
+  const admin = createAdmin({ config, db, audit, registry, toolControl, pause, budget, mailer: overrides.mailer ?? mailer, now: overrides.now });
+  const sfOAuthRoutes = sfOAuth && createOAuthHandler({ oauth: sfOAuth, ticketVerifier, allowedOrigins: config.SF_ALLOWED_ORIGINS, audit, limiter: new RateLimiter({ max: 60, windowMs: 60_000 }), ipOf: (req) => clientIp(req, config.ADMIN_TRUST_PROXY) });
+  server = createServer({ config, sfOAuth: sfOAuthRoutes, orchestrator, admin: admin?.router, healthCheck: db && (() => db.query('select 1')), audit, ticketVerifier, conversations, triage, myraypa, auth: overrides.auth, authLimiter: overrides.authLimiter, stt, voice, agents, usage, panels, onSessionEnd: (session) => !isSalesforce(session.groups) && config.CONTINUITY_ENABLED && summarizeSession({ model, config, store: continuity, session, owner: ownerKey(session) }), onConnection: (identity, emit) => reminders?.flush(ownerKey(identity), emit) });
   reminders = new ReminderService({ store: reminderStore, deliver: (owner, msg) => server.notify(owner, msg) });
-  // Se arranca desde index.js (start); en los tests no se programa nada.
+  // Started from index.js (start); nothing is scheduled in tests.
   const scheduler = new TriageScheduler({
     times: config.TRIAGE_TIMES,
     now: overrides.now,
@@ -169,7 +228,7 @@ export function createApp(config, overrides = {}) {
       server.broadcast(triage.view());
     },
   });
-  // Tickets nuevos: sondeo periódico a MyRAYPA (se arranca desde index.js). La marca de corte se crea al construirlo.
+  // New tickets: periodic polling of MyRAYPA (started from index.js). The cutoff mark is created when it is built.
   const watcher = new TicketWatcher({ myraypa, triage, reviewed, scope, config, now: overrides.now, onBriefing: () => server.broadcast(triage.view()) });
-  return { server, pause, budget, google, panels, toolControl, memory, continuity, reminders, reminderStore, orchestrator, registry, audit, myraypa, github, githubReader, model, voice, stt, store, triage, scheduler, watcher, reviewed, agents, merger, usage, tracker };
+  return { db, knowledge, alerts, admin, salesforce, conversations, ticketVerifier, server, pause, budget, google, panels, toolControl, memory, continuity, reminders, reminderStore, orchestrator, registry, audit, myraypa, github, githubReader, model, voice, stt, store, triage, scheduler, watcher, reviewed, agents, merger, usage, tracker };
 }

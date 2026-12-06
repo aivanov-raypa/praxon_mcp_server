@@ -1,13 +1,13 @@
 /**
- * Tope de gasto del modelo, dentro de Praxon (segunda barrera detrás del límite del workspace de Anthropic).
+ * Model spend cap, inside Praxon (second barrier behind the Anthropic workspace limit).
  *
- * Gasto = tokens del día (los cuenta UsageTracker con lo que devuelve cada llamada) x una tabla de precios configurable, en euros.
- * Es una ESTIMACIÓN: la cifra exacta es la de la consola de Anthropic. Escalones sobre el tope diario (BUDGET_DAILY_EUR):
- *   aviso   (BUDGET_WARN_PCT, 70 %)  solo queda en la auditoría y en Estado;
- *   recorte (BUDGET_TRIM_PCT, 90 %)  se paran las tareas de fondo (revisión automática y resúmenes); la conversación sigue;
- *   corte   (100 %)                  no se llama más al modelo hasta el día siguiente.
- * Además: presupuesto propio de la revisión automática (BUDGET_TRIAGE_DAILY_EUR) y límite de llamadas por minuto y por hora
- * (frena bucles y usos anómalos aunque no lleguen al tope diario). 0 desactiva cada límite. El día es el de Madrid.
+ * Spend = the day's tokens (counted by UsageTracker from what each call returns) x a configurable price table, in euros.
+ * It is an ESTIMATE: the exact figure is the one in the Anthropic console. Tiers over the daily cap (BUDGET_DAILY_EUR):
+ *   warning (BUDGET_WARN_PCT, 70 %)  only recorded in the audit and in Estado;
+ *   trim    (BUDGET_TRIM_PCT, 90 %)  background tasks stop (automatic review and summaries); the conversation continues;
+ *   cutoff  (100 %)                  the model is not called again until the next day.
+ * Also: own budget for the automatic review (BUDGET_TRIAGE_DAILY_EUR) and a call limit per minute and per hour
+ * (stops loops and anomalous use even if they do not reach the daily cap). 0 disables each limit. The day is Madrid's.
  */
 export class BudgetError extends Error {
   constructor(message) {
@@ -31,7 +31,7 @@ export function precios(config) {
   };
 }
 
-/** Euros que cuestan unos tokens con esos precios. */
+/** Euros that some tokens cost at those prices. */
 export function costeEur(t, p) {
   const usd = ((t.input ?? 0) * p.input + (t.output ?? 0) * p.output + (t.cacheWrite ?? 0) * p.cacheWrite + (t.cacheRead ?? 0) * p.cacheRead) / 1_000_000;
   return usd * p.eurPorUsd;
@@ -44,6 +44,8 @@ export class BudgetGuard {
   #now;
   #onLevel;
   #calls = [];
+  #userCalls = new Map();
+  #lastLimitLog = new Map();
   #dia = null;
   #nivelAvisado = 0;
 
@@ -76,7 +78,7 @@ export class BudgetGuard {
     return { minuto: this.#calls.filter((x) => t - x < 60_000).length, hora: this.#calls.length };
   }
 
-  /** Foto del estado para el panel y para decidir. */
+  /** Snapshot of the state for the panel and for deciding. */
   status() {
     const tope = this.#config.BUDGET_DAILY_EUR ?? 0;
     const gasto = this.#gasto();
@@ -91,7 +93,7 @@ export class BudgetGuard {
     };
   }
 
-  /** Texto para quien intenta usar el modelo; null si puede. No cuenta la llamada. */
+  /** Text for whoever tries to use the model; null if allowed. Does not count the call. */
   blocks(uso = 'conversacion') {
     const s = this.status();
     this.#anotarNivel(s);
@@ -110,7 +112,36 @@ export class BudgetGuard {
     return null;
   }
 
-  /** Antes de cada llamada al modelo: lanza BudgetError si no se puede, y cuenta la llamada. */
+  /**
+   * Per-person limit (model calls per minute, hour and day, with BUDGET_USER_MAX_CALLS_*): a single person or a loop of theirs
+   * cannot exhaust the global cap and leave everyone else without service. 0 disables each limit. Counts the call if it passes.
+   */
+  checkUser(owner) {
+    if (!owner) return;
+    const t = this.#now();
+    const mine = (this.#userCalls.get(owner) ?? []).filter((x) => t - x < 86_400_000);
+    const n = (ms) => mine.filter((x) => t - x < ms).length;
+    const lim = (k, d) => this.#config[k] ?? d;
+    const [maxMin, maxHora, maxDia] = [lim('BUDGET_USER_MAX_CALLS_PER_MIN', 40), lim('BUDGET_USER_MAX_CALLS_PER_HOUR', 400), lim('BUDGET_USER_MAX_CALLS_PER_DAY', 1500)];
+    let motivo = null;
+    if (maxMin > 0 && n(60_000) >= maxMin) motivo = 'Vas muy rápido: espera un momento antes de volver a preguntar.';
+    else if (maxHora > 0 && n(3_600_000) >= maxHora) motivo = 'Has llegado a tu límite de consultas por hora. Inténtalo más tarde.';
+    else if (maxDia > 0 && mine.length >= maxDia) motivo = 'Has llegado a tu límite de consultas de hoy. Mañana vuelve a estar disponible.';
+    if (motivo) {
+      this.#userCalls.set(owner, mine);
+      // One warning per minute and person: a loop must not flood the audit.
+      if (t - (this.#lastLimitLog.get(owner) ?? 0) > 60_000) {
+        this.#lastLimitLog.set(owner, t);
+        this.#audit?.record({ event: 'user_rate_limited', owner }).catch?.(() => {});
+      }
+      throw new BudgetError(motivo);
+    }
+    mine.push(t);
+    this.#userCalls.set(owner, mine);
+    if (this.#userCalls.size > 5000) for (const [k, v] of this.#userCalls) if (!v.length || t - v.at(-1) > 86_400_000) this.#userCalls.delete(k);
+  }
+
+  /** Before each model call: throws BudgetError if it cannot proceed, and counts the call. */
   check(uso = 'conversacion') {
     const motivo = this.blocks(uso);
     if (motivo) throw new BudgetError(motivo);
@@ -131,12 +162,12 @@ export class BudgetGuard {
     try {
       this.#onLevel?.(evento);
     } catch {
-      /* un aviso nunca debe romper una llamada */
+      /* a warning must never break a call */
     }
   }
 }
 
-/** Envuelve un modelo: antes de cada llamada pasa por el guardián. `uso` ('conversacion' por defecto, 'revision', 'resumen') lo pone quien llama. */
+/** Wraps a model: before each call it goes through the guard. `uso` ('conversacion' by default, 'revision', 'resumen') is set by the caller. */
 export class GuardedModel {
   #model;
   #guard;
@@ -147,6 +178,7 @@ export class GuardedModel {
   }
 
   async *stream(args) {
+    if ((args.uso ?? 'conversacion') === 'conversacion') this.#guard.checkUser(args.owner);
     this.#guard.check(args.uso ?? 'conversacion');
     yield* this.#model.stream(args);
   }

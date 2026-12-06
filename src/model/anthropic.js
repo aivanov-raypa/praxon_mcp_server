@@ -1,18 +1,18 @@
 import Anthropic from '@anthropic-ai/sdk';
 
 /**
- * Proveedor del modelo: API de Anthropic. Alternativas con la misma interfaz (Bedrock o Vertex en region UE)
- * quedan como decision abierta del proyecto: solo habria que cambiar este fichero.
+ * Model provider: Anthropic API. Alternatives with the same interface (Bedrock or Vertex in an EU region)
+ * remain an open project decision: only this file would need to change.
  *
- * Interfaz de un proveedor:
- *   stream({ system, messages, tools, model, signal }) -> async iterable de
- *     { type: 'text', text }                         (texto en streaming)
- *     { type: 'message', content, stopReason }       (mensaje completo, al final)
+ * Provider interface:
+ *   stream({ system, messages, tools, model, signal }) -> async iterable of
+ *     { type: 'text', text }                         (streaming text)
+ *     { type: 'message', content, stopReason }       (complete message, at the end)
  */
 export const isThinkingBindingError = (err) =>
   err?.status === 400 && /thinking/i.test(String(err.message)) && /(signature|bound|binding)/i.test(String(err.message));
 
-/** Copia de los mensajes sin bloques de razonamiento (y sin mensajes del asistente que se queden vacíos). */
+/** Copy of the messages without reasoning blocks (and without assistant messages that end up empty). */
 export function withoutThinking(messages) {
   const out = [];
   for (const m of messages) {
@@ -27,9 +27,9 @@ export function withoutThinking(messages) {
 }
 
 /**
- * Copia de los mensajes con un punto de caché en el último bloque: el historial ya enviado se reutiliza a precio reducido en el
- * siguiente paso (cada llamada reenvía todo lo anterior). Con las instrucciones y herramientas son 2 de los 4 puntos permitidos.
- * No toca el original ni marca bloques de razonamiento ni de texto vacío (la API los rechaza).
+ * Copy of the messages with a cache point on the last block: the history already sent is reused at a reduced price in the
+ * next step (each call resends everything before). With the instructions and tools that makes 2 of the 4 allowed points.
+ * It does not touch the original nor mark reasoning blocks or empty text (the API rejects them).
  */
 export function withCacheBreakpoint(messages) {
   if (!messages?.length) return messages;
@@ -65,8 +65,8 @@ export class AnthropicModel {
     try {
       yield* this.#run({ system, messages, tools, model, signal, uso });
     } catch (err) {
-      // Los bloques de razonamiento del historial van ligados al prompt con el que se crearon. Si ya no coincide (p. ej. cambió el
-      // día en mitad de una conversación), la API los rechaza con un 400: se reintenta una vez sin ellos en vez de fallar.
+      // The history's reasoning blocks are tied to the prompt they were created with. If it no longer matches (e.g. the
+      // day changed in the middle of a conversation), the API rejects them with a 400: it retries once without them instead of failing.
       if (!isThinkingBindingError(err)) throw err;
       yield* this.#run({ system, messages: withoutThinking(messages), tools, model, signal, uso });
     }
@@ -77,7 +77,7 @@ export class AnthropicModel {
       {
         model,
         max_tokens: this.#maxTokens,
-        // Las instrucciones y las herramientas se repiten en cada llamada: se cachean.
+        // The instructions and tools repeat on every call: they are cached.
         system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
         tools,
         messages: withCacheBreakpoint(messages),
@@ -102,7 +102,7 @@ export class AnthropicModel {
           uso,
         });
       } catch {
-        /* el contador nunca debe romper una respuesta */
+        /* the counter must never break a response */
       }
     }
     yield { type: 'message', content: final.content, stopReason: final.stop_reason };

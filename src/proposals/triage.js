@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { buildTriagePrompt } from '../prompts.js';
+import { buildTriagePrompt } from '../engine/prompts.js';
 import { serializeResult } from '../tools/result.js';
 
 const MAX_RESULT_CHARS = 8000;
 
-/** Herramientas propias de la revision. El modelo NO puede ejecutar escrituras: solo proponerlas. */
+/** The review's own tools. The model can NOT execute writes: only propose them. */
 const INTERNAL_TOOLS = [
   {
     name: 'proponer_accion',
@@ -28,7 +28,7 @@ const INTERNAL_TOOLS = [
   },
 ];
 
-/** Solo se ofrece si existe la herramienta de lanzar agentes. No lanza nada: deja constancia del tipo y del motivo. */
+/** Only offered if the agent-launching tool exists. It launches nothing: it records the type and the reason. */
 const SUGGEST_TOOL = {
   name: 'sugerir_agente',
   description:
@@ -58,9 +58,9 @@ const stableArgs = (o) => JSON.stringify(o, Object.keys(o).sort());
 const result = (id, content, isError = false) => ({ type: 'tool_result', tool_use_id: id, content: typeof content === 'string' || Array.isArray(content) ? content : JSON.stringify(content), ...(isError && { is_error: true }) });
 
 /**
- * Revision autonoma: el modelo lee los tickets con las herramientas de consulta, analiza y deja un resumen con
- * acciones propuestas. Nada se escribe en MyRAYPA hasta que el usuario aprueba una accion (decide()), y al aprobarla
- * se vuelve a comprobar que el ticket no ha cambiado desde que se propuso.
+ * Autonomous review: the model reads the tickets with the query tools, analyzes and leaves a summary with
+ * proposed actions. Nothing is written to MyRAYPA until the user approves an action (decide()), and upon approval
+ * it is re-checked that the ticket has not changed since it was proposed.
  */
 export class Triage {
   #model;
@@ -98,7 +98,7 @@ export class Triage {
     return this.#running;
   }
 
-  /** Motivo por el que no se debe proponer esto para el ticket (ya descartado, ya propuesto hace poco...), o null. */
+  /** Reason why this must not be proposed for the ticket (already dismissed, recently proposed...), or null. */
   #bloqueo(ticketId, key = null) {
     if (!this.#ticketLog || ticketId == null) return null;
     return this.#ticketLog.blockReason(String(ticketId), key, { dismissDays: this.#config.TRIAGE_DISMISS_DAYS ?? 90, cooldownDays: this.#config.TRIAGE_COOLDOWN_DAYS ?? 14 });
@@ -116,7 +116,7 @@ export class Triage {
     }
   }
 
-  /** @returns {Promise<object>} la revision creada, o { omitida } si ya habia una en curso. */
+  /** @returns {Promise<object>} the created review, or { omitida } if one was already in progress. */
   async run({ user, trigger = 'manual', focus = null }) {
     if (this.#pause?.active) return { omitida: 'Praxon está en pausa: no se hacen revisiones.' };
     const sinPresupuesto = this.#budget?.blocks('revision');
@@ -128,8 +128,8 @@ export class Triage {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.#config.TRIAGE_TIMEOUT_MS);
     try {
-      // Sin tickets indicados, una revisión manual o programada se limita a lo nuevo (tickets creados o comentados desde la
-      // última revisión), con tope. Nunca recorre el backlog; si no hay nada nuevo, ni siquiera llama al modelo.
+      //  Without given tickets, a manual or scheduled review is limited to what is new (tickets created or commented since the
+      //  last review), with a cap. It never walks the backlog; if there is nothing new, it doesn't even call the model.
       let scoped = null;
       if (!focus && this.#scope) {
         const p = await this.#scope.pending({ limit: this.#config.TRIAGE_MAX_TICKETS, settle: false });
@@ -225,7 +225,7 @@ export class Triage {
 
       await this.#agrupar(acciones, sugerencias, session, user);
       const briefing = { id, createdAt: new Date(started).toISOString(), trigger, resumen, acciones };
-      // En la revisión de tickets nuevos solo se guarda si hay algo que aprobar: así no se llena la bandeja de avisos vacíos.
+      //  In the new-ticket review it is only saved if there is something to approve: this avoids filling the inbox with empty notices.
       if (focus && !scoped ? acciones.length : resumen || acciones.length) await this.#store.add(briefing);
       if (scoped) await this.#scope.markDone(scoped);
       await this.#ticketLog?.noteProposed(acciones.map((a) => a.ticketId));
@@ -240,12 +240,12 @@ export class Triage {
     }
   }
 
-  /** Revisa solo estos tickets recién creados: [{ id, titulo, proyecto }]. */
+  /** Reviews only these newly created tickets: [{ id, titulo, proyecto }]. */
   runTickets({ user, tickets, trigger = 'nuevo' }) {
     return this.run({ user, trigger, focus: tickets });
   }
 
-  /** Valida y guarda una propuesta. Devuelve [mensaje para el modelo, esError]. */
+  /** Validates and saves a proposal. Returns [message for the model, isError]. */
   async #propose(input, acciones, session) {
     const p = proposeInput.safeParse(input ?? {});
     if (!p.success) return ['Faltan datos: herramienta, parametros y motivo.', true];
@@ -267,7 +267,7 @@ export class Triage {
     const repetida = [...this.#store.pending().map((x) => x.action), ...acciones].some((a) => a.herramienta === herramienta && stableArgs(a.args) === stableArgs(parsed.data));
     if (repetida) return ['Esa acción ya está propuesta y pendiente. No la repitas.', true];
     const ticketId = parsed.data.ticketId != null ? String(parsed.data.ticketId) : null;
-    // Un ticket que ya se propuso en esta misma revisión puede recibir más acciones; el bloqueo cuenta lo anterior.
+    //  A ticket already proposed in this same review can receive more actions; the block counts earlier ones.
     const bloqueo = this.#bloqueo(ticketId, key);
     if (bloqueo) return [bloqueo, true];
     acciones.push({ id: randomUUID(), herramienta, args: parsed.data, resumen, motivo, estado: 'pendiente', key, ticketId });
@@ -275,9 +275,9 @@ export class Triage {
   }
 
   /**
-   * Una propuesta por ticket: reune las acciones de cada ticket en un grupo (lo que el usuario ve como una sola propuesta)
-   * y, si el proyecto lo permite, añade la opción de lanzar un agente de desarrollo. Esa opción nace desmarcada y solo la
-   * crea el servidor: el modelo no puede proponer agentes.
+   * One proposal per ticket: groups each ticket's actions into one group (what the user sees as a single proposal)
+   * and, if the project allows it, adds the option to launch a development agent. That option starts unchecked and is only
+   * created by the server: the model cannot propose agents.
    */
   async #agrupar(acciones, sugerencias, session, user) {
     const detalle = this.#registry.get('myraypa_detalle_ticket');
@@ -291,7 +291,7 @@ export class Triage {
       try {
         titulo = (await detalle?.execute({ ticketId: id }, { session, user }))?.titulo ?? null;
       } catch {
-        /* sin título: la app mostrará el ticket por su id */
+        /*  untitled: the app will show the ticket by its id */
       }
       titulos.set(id, titulo);
     }
@@ -306,13 +306,13 @@ export class Triage {
       if (!parsed.success) continue;
       const repetida = [...this.#store.pending().map((x) => x.action), ...acciones].some((a) => a.herramienta === AGENT_TOOL && stableArgs(a.args) === stableArgs(parsed.data));
       if (repetida) continue;
-      // Sin acciones propias en esta revisión (solo sugerencia), un ticket ya resuelto antes no recibe la opción de agente.
+      //  No actions of its own in this review (suggestion only), a ticket already resolved earlier doesn't get the agent option.
       if (this.#ticketLog?.blockReason(id, `${AGENT_TOOL}|${stableArgs(parsed.data)}`, { dismissDays: this.#config.TRIAGE_DISMISS_DAYS ?? 90, cooldownDays: 0 })) continue;
       let resumen;
       try {
         resumen = await lanzar.summarize(parsed.data, { session, user });
       } catch {
-        continue; // el proyecto no permite agentes o no tiene repositorio: no se ofrece
+        continue; //  the project doesn't allow agents or has no repository: not offered
       }
       acciones.push({
         id: randomUUID(),
@@ -345,7 +345,7 @@ export class Triage {
     return { ok: estado === 'ejecutada' || estado === 'descartada', estado, mensaje };
   }
 
-  /** Comprobaciones previas a ejecutar. Devuelve { fail } (ya resuelta) o lo necesario para ejecutar. */
+  /** Pre-execution checks. Returns { fail } (already resolved) or what is needed to execute. */
   async #prepare(briefing, action, user) {
     const ageMs = this.#now() - Date.parse(briefing.createdAt);
     if (ageMs > this.#config.PROPOSAL_TTL_HOURS * 3_600_000) return { fail: await this.#settle(briefing, action, 'caducada', 'La propuesta ha caducado. Pide una revisión nueva.', user) };
@@ -354,7 +354,7 @@ export class Triage {
     const parsed = tool.input.safeParse(action.args);
     if (!parsed.success) return { fail: await this.#settle(briefing, action, 'fallida', 'Los datos de la propuesta ya no son válidos.', user) };
     const session = { id: `propuesta-${briefing.id}`, user };
-    // Comprobacion de que nada ha cambiado: el resumen se calcula con los datos de ahora y debe coincidir con el aprobado.
+    //  Check that nothing has changed: the summary is computed from current data and must match the approved one.
     let fresh;
     try {
       fresh = await tool.summarize(parsed.data, { session, user });
@@ -382,7 +382,7 @@ export class Triage {
     }
   }
 
-  /** El usuario aprueba o descarta una accion. */
+  /** The user approves or dismisses an action. */
   async decide({ briefingId, actionId, accepted, user }) {
     if (accepted && this.#pause?.active) return { ok: false, mensaje: this.#pause.message() };
     const briefing = this.#store.get(briefingId);
@@ -407,9 +407,9 @@ export class Triage {
   }
 
   /**
-   * El usuario resuelve la propuesta de un ticket entera: `aprobar` son las acciones que marcó; el resto del grupo se
-   * descarta. Primero se comprueba que todas las marcadas siguen vigentes y después se ejecutan, los cambios antes que el
-   * agente. Si un cambio falla o está obsoleto, el agente no se lanza y su opción sigue pendiente.
+   * The user resolves a ticket's whole proposal: `aprobar` are the actions they checked; the rest of the group is
+   * dismissed. First it checks that all the checked ones are still valid and then they are executed, changes before the
+   * agent. If a change fails or is stale, the agent is not launched and its option remains pending.
    */
   async decideGroup({ briefingId, grupo, aprobar = [], user }) {
     if (aprobar.length && this.#pause?.active) return { ok: false, mensaje: this.#pause.message(), resultados: [] };
@@ -421,7 +421,7 @@ export class Triage {
     if (pendientes.some((a) => this.#busy.has(a.id))) return { ok: false, mensaje: 'Esa propuesta se está procesando.', resultados: [] };
 
     const elegidas = pendientes.filter((a) => aprobar.includes(a.id));
-    // Descartar la propuesta entera (no marcar nada) es el "no" del usuario sobre ese ticket.
+    //  Dismissing the whole proposal (checking nothing) is the user's "no" on that ticket.
     if (!elegidas.length) await this.#ticketLog?.noteDismissed(pendientes[0].ticketId);
     const resultados = [];
     for (const a of pendientes.filter((x) => !elegidas.includes(x))) resultados.push({ actionId: a.id, ...(await this.#settle(briefing, a, 'descartada', 'No seleccionada.', user)) });
@@ -455,7 +455,7 @@ export class Triage {
     return { ok: !mal, mensaje, resultados };
   }
 
-  /** Vista para la app: sin los parametros internos de las acciones. `pendientes` cuenta propuestas (una por ticket). */
+  /** View for the app: without the actions' internal parameters. `pendientes` counts proposals (one per ticket). */
   view({ limit = 10 } = {}) {
     const briefings = this.#store.list().slice(0, limit).map((b) => ({
       id: b.id,

@@ -2,8 +2,8 @@ import { z } from 'zod';
 import { defineTool } from './registry.js';
 
 /**
- * Detalle en pantalla: la voz dice lo esencial y las listas o cifras salen como tarjeta en la app, sin leerse en voz alta.
- * No toca ningún sistema: solo envía a la app que habla con el modelo lo que éste quiere mostrar (riesgo read).
+ * On-screen detail: the voice says the essentials and lists or figures appear as a card in the app, without being read aloud.
+ * It touches no system: it only sends to the app that talks to the model what the latter wants to show (read risk).
  */
 export function screenTools() {
   return [

@@ -1,16 +1,16 @@
 import WebSocket from 'ws';
 
 /**
- * Transcripción en directo con ElevenLabs Scribe (realtime). La app envía audio PCM de 16 kHz al servidor y el servidor
- * lo reenvía a Scribe; la clave vive solo aquí. Cada "stream" transcribe UNA intervención del usuario: termina al
- * llegar el primer texto confirmado (Scribe detecta el silencio con su VAD) o al llamar a finish()/close().
+ * Live transcription with ElevenLabs Scribe (realtime). The app sends 16 kHz PCM audio to the server and the server
+ * forwards it to Scribe; the key lives only here. Each "stream" transcribes ONE user utterance: it ends when
+ * the first confirmed text arrives (Scribe detects silence with its VAD) or when finish()/close() is called.
  *
- * Interfaz de un proveedor de transcripción:
+ * Transcription provider interface:
  *   open({ onPartial(text), onFinal(text), onError(message), onClose() }) -> { send(pcm: Buffer), finish(), close() }
  *
- * API: wss://api.elevenlabs.io/v1/speech-to-text/realtime (cabecera xi-api-key). Mensajes: input_audio_chunk
- * {audio_base_64, commit, sample_rate} y, de vuelta, partial_transcript / committed_transcript {text}.
- * Privacidad: el audio de lo que dices sale hacia ElevenLabs mientras la app está escuchando.
+ * API: wss://api.elevenlabs.io/v1/speech-to-text/realtime (xi-api-key header). Messages: input_audio_chunk
+ * {audio_base_64, commit, sample_rate} and, coming back, partial_transcript / committed_transcript {text}.
+ * Privacy: the audio of what you say goes out to ElevenLabs while the app is listening.
  */
 export const SAMPLE_RATE = 16_000;
 
@@ -18,7 +18,7 @@ const ERROR_TEXT = {
   auth_error: 'La clave de ElevenLabs no es válida.',
   quota_exceeded: 'Se ha agotado la cuota de transcripción de ElevenLabs.',
   rate_limited: 'ElevenLabs está limitando las peticiones.',
-  insufficient_audio_activity: null, // silencio prolongado: no es un fallo
+  insufficient_audio_activity: null, // prolonged silence: not a failure
 };
 
 export class ElevenLabsScribe {
@@ -55,13 +55,13 @@ export class ElevenLabsScribe {
         try {
           onUsage?.({ seconds: sentBytes / (SAMPLE_RATE * 2) });
         } catch {
-          /* el contador nunca debe romper el dictado */
+          /* the counter must never break dictation */
         }
       }
       try {
         ws.close();
       } catch {
-        /* ya cerrado */
+        /* already closed */
       }
       onClose();
     };
@@ -114,11 +114,11 @@ export class ElevenLabsScribe {
           push(chunk(pcm, false));
         }
       },
-      /** Fin de lo que el usuario quería decir (tocó para parar): confirma lo transcrito hasta ahora. */
+      /** End of what the user wanted to say (tapped to stop): confirms what has been transcribed so far. */
       finish() {
         if (closed) return;
-        push(chunk(Buffer.alloc(SAMPLE_RATE * 0.2 * 2), true)); // 200 ms de silencio con commit
-        const t = setTimeout(end, 3000); // si no llega texto, se cierra
+        push(chunk(Buffer.alloc(SAMPLE_RATE * 0.2 * 2), true)); // 200 ms of silence with commit
+        const t = setTimeout(end, 3000); // if no text arrives, it closes
         t.unref?.();
       },
       close: end,

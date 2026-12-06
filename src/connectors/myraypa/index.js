@@ -5,7 +5,7 @@ import { extrasTools } from './tools/extras.js';
 import { documentosTools } from './tools/documentos.js';
 import { roadmapsTools } from './tools/roadmaps.js';
 
-/** Conector de MyRAYPA: tickets y proyectos del modulo de Tickets de raypa-platform, y agentes de desarrollo. */
+/** MyRAYPA connector: tickets and projects of the raypa-platform Tickets module, and development agents. */
 export function createMyraypaConnector({ client, github, config = {} }) {
   return {
     name: 'myraypa',

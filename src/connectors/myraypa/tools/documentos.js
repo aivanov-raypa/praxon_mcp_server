@@ -7,27 +7,27 @@ const TITULO_DOCS = 'Documentación';
 const sinAcentos = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 const MAX_CONTENIDO = 30_000;
 
-/** Nombre de archivo a partir del título: sin acentos ni símbolos. */
+/** File name derived from the title: no accents or symbols. */
 export function nombreArchivo(titulo, formato) {
   const base = sinAcentos(titulo).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'documento';
   return `${base}.${formato}`;
 }
 
-/** Quita del cuerpo un primer encabezado idéntico al título (el PDF y el .md ya lo llevan arriba). */
+/** Removes from the body a first heading identical to the title (the PDF and the .md already carry it at the top). */
 export function cuerpoSinTitulo(titulo, contenido) {
   const m = /^\s*#\s+(.+?)\s*(?:\n|$)/.exec(contenido);
   return m && sinAcentos(m[1]) === sinAcentos(titulo) ? contenido.slice(m[0].length) : contenido;
 }
 
-/** Ticket "Documentación" de un proyecto, o null si aún no existe. */
+/** "Documentación" ticket of a project, or null if it does not exist yet. */
 async function ticketDocumentacion(client, proyecto) {
   const { tickets = [] } = await client.listTickets({ proyectoId: proyecto, texto: 'Documentacion', mostrar: 'todos', limit: 10 });
   return tickets.find((t) => sinAcentos(t.titulo) === sinAcentos(TITULO_DOCS)) ?? null;
 }
 
 /**
- * Crea un documento con lo que el usuario ha dictado (PDF o Markdown) y lo adjunta a un ticket o a un comentario. Para un
- * proyecto lo deja en su ticket "Documentación" (lo crea si no existe). Escribe en MyRAYPA: siempre pide confirmación.
+ * Creates a document from what the user dictated (PDF or Markdown) and attaches it to a ticket or a comment. For a
+ * project, it leaves it in its "Documentación" ticket (creating it if missing). Writes to MyRAYPA: always asks for confirmation.
  */
 export function documentosTools(client) {
   const connector = 'myraypa';

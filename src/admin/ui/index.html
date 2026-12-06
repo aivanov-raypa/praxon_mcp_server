@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Praxon · Administración</title>
+  <link rel="stylesheet" href="/admin/app.css">
+</head>
+<body>
+  <main id="login" hidden>
+    <form id="login-form" autocomplete="off">
+      <h1>Praxon</h1>
+      <p class="muted">Consola de administración</p>
+      <label>Correo <input name="email" type="email" required autocomplete="username"></label>
+      <label>Contraseña <input name="password" type="password" required autocomplete="current-password"></label>
+      <label id="code-field">Código de 6 dígitos <input name="code" inputmode="numeric" pattern="[0-9 ]{6,7}" autocomplete="one-time-code"></label>
+      <p id="code-hint" class="muted" hidden>Si los datos son correctos, te hemos enviado un código por correo. Caduca en 5 minutos.</p>
+      <button type="submit">Entrar</button>
+      <p id="login-error" class="error" role="alert"></p>
+    </form>
+  </main>
+  <div id="app" hidden>
+    <header>
+      <strong>Praxon</strong>
+      <nav id="tabs"></nav>
+      <span class="spacer"></span>
+      <span id="who" class="muted"></span>
+      <button id="logout" type="button">Salir</button>
+    </header>
+    <main id="view"></main>
+  </div>
+  <script src="/admin/app.js" type="module"></script>
+</body>
+</html>

@@ -3,10 +3,10 @@ import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 /**
- * Herramientas desactivadas desde la app (panel Herramientas). Solo sirve para RESTRINGIR: una herramienta desactivada
- * deja de ofrecerse al modelo y de ejecutarse (también las propuestas y confirmaciones pendientes). Volver a activarla
- * solo recupera lo que ya estaba registrado; no se puede crear ni elevar el riesgo de ninguna.
- * Persistente en un JSON para que un reinicio no vuelva a activar lo que se apagó.
+ * Tools disabled from the app (Herramientas panel). It only serves to RESTRICT: a disabled tool
+ * stops being offered to the model and from being executed (also pending proposals and confirmations). Re-enabling it
+ * only recovers what was already registered; none can be created nor have its risk raised.
+ * Persistent in a JSON so that a restart does not re-enable what was switched off.
  */
 export class ToolControl {
   #path;
@@ -20,7 +20,7 @@ export class ToolControl {
         const d = JSON.parse(readFileSync(path, 'utf8'));
         if (Array.isArray(d)) this.#off = new Set(d.filter((x) => typeof x === 'string'));
       } catch {
-        /* primera vez o ilegible: todo activo */
+        /* first time or unreadable: everything active */
       }
     }
   }

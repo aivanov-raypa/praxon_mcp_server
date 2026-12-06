@@ -1,8 +1,8 @@
 /**
- * Qué tickets revisa Praxon por su cuenta. NUNCA el backlog: solo (1) los tickets creados desde la marca de corte (el
- * arranque del servidor) que aún no se han revisado y (2) los ya revisados que han recibido un comentario nuevo
- * (con enfriamiento y un máximo de re-revisiones). Lo demás se revisa solo si el usuario lo pide de forma explícita.
- * Siempre con un tope por revisión para acotar el gasto.
+ * Which tickets Praxon reviews on its own. NEVER the backlog: only (1) tickets created since the cutoff mark (the
+ * server start) that have not been reviewed yet and (2) already-reviewed ones that received a new comment
+ * (with cooldown and a maximum number of re-reviews). Anything else is reviewed only if the user explicitly asks.
+ * Always with a cap per review to bound spending.
  */
 export class ReviewScope {
   #myraypa;
@@ -21,7 +21,7 @@ export class ReviewScope {
     return this.#reviewed;
   }
 
-  /** Tickets con comentario nuevo en un ticket ya revisado, listos para otra revisión. */
+  /** Tickets with a new comment on an already-reviewed ticket, ready for another review. */
   async commented() {
     if (!this.#config.TRIAGE_REREVIEW) return [];
     const now = this.#now();
@@ -33,8 +33,8 @@ export class ReviewScope {
   }
 
   /**
-   * Lo pendiente de revisar, como mucho `limit`. `settle`: los tickets nuevos esperan unos minutos por si se editan justo
-   * después de crearlos (el vigilante); una revisión pedida a mano no espera.
+   * What is pending review, at most `limit`. `settle`: new tickets wait a few minutes in case they are edited right
+   * after being created (the watcher); a manually requested review does not wait.
    */
   async pending({ limit, settle = true } = {}) {
     const now = this.#now();
@@ -48,7 +48,7 @@ export class ReviewScope {
     return { batch: todos.slice(0, limit ?? this.#config.TRIAGE_MAX_TICKETS), total: todos.length, nuevos: nuevos.length, comentados: comentados.length };
   }
 
-  /** Revisados con éxito: se anotan (y las re-revisiones cuentan). */
+  /** Successfully reviewed: they are recorded (and re-reviews count). */
   async markDone(tickets) {
     const now = this.#now();
     for (const t of tickets) {
