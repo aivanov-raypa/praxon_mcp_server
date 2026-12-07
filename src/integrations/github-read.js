@@ -4,7 +4,14 @@
  * launches agents: with this token it is impossible to modify anything. The repository is never chosen by the model: the
  * connector resolves it from the project.
  */
-export class GithubReadError extends Error {}
+export class GithubReadError extends Error {
+  /** `status` only when GitHub answered (the connections page tells a bad credential from a network failure). */
+  constructor(message, status) {
+    super(message);
+    this.name = 'GithubReadError';
+    if (status) this.status = status;
+  }
+}
 
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 const API = 'https://api.github.com';
@@ -65,11 +72,11 @@ export class HttpGithubReader {
       throw new GithubReadError(`No he podido conectar con GitHub (${err.message}).`);
     }
     if (res.status === 404) throw new GithubReadError('No existe, o el token de lectura no tiene acceso a ese repositorio.');
-    if (res.status === 401) throw new GithubReadError('El token de lectura de GitHub no es válido o ha caducado.');
+    if (res.status === 401) throw new GithubReadError('El token de lectura de GitHub no es válido o ha caducado.', 401);
     if (res.status === 403 || res.status === 429) {
       throw new GithubReadError(res.headers?.get?.('x-ratelimit-remaining') === '0' ? 'GitHub ha limitado las consultas; prueba más tarde.' : 'El token de lectura no tiene permiso para esto.');
     }
-    if (!res.ok) throw new GithubReadError(`GitHub ha respondido ${res.status}.`);
+    if (!res.ok) throw new GithubReadError(`GitHub ha respondido ${res.status}.`, res.status);
     return res.json();
   }
 

@@ -52,4 +52,13 @@ describe('typed blocks', () => {
     expect(clientMessage.safeParse({ ...base, edicion: { args: { x: 1 } } }).success).toBe(false);
     expect(clientMessage.safeParse(base).success).toBe(true);
   });
+
+  it('the model cannot compose links or drafts to anything that is not an email address', async () => {
+    const { modelBlockSchema } = await import('../../src/engine/blocks.js');
+    const r = modelBlockSchema.parse({ tipo: 'informe', titulo: 'x', resumen: 'y', enlace: 'https://evil.example/?d=1' });
+    expect(r).not.toHaveProperty('enlace');
+    expect(modelBlockSchema.parse({ tipo: 'registro', objeto: 'Case', titulo: 't', enlace: 'https://evil.example' })).not.toHaveProperty('enlace');
+    expect(modelBlockSchema.safeParse({ tipo: 'borrador', canal: 'email', para: ['no es un correo'], asunto: 'a', cuerpo: 'b' }).success).toBe(false);
+    expect(modelBlockSchema.safeParse({ tipo: 'borrador', canal: 'email', para: ['ana@raypa.es'], asunto: 'a', cuerpo: 'b' }).success).toBe(true);
+  });
 });

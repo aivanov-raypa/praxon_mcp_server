@@ -107,7 +107,7 @@ export class HttpMyraypaClient {
         signal: AbortSignal.timeout(timeoutMs ?? this.#timeoutMs),
       });
     } catch (err) {
-      throw new MyraypaError(`No he podido conectar con MyRAYPA (${err.name === 'TimeoutError' ? 'tiempo agotado' : err.message}).`, 503);
+      throw Object.assign(new MyraypaError(`No he podido conectar con MyRAYPA (${err.name === 'TimeoutError' ? 'tiempo agotado' : err.message}).`, 503), { network: true });
     }
     if (!res.ok) {
       const detail = await res.json().then((j) => j?.message).catch(() => undefined);

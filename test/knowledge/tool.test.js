@@ -33,12 +33,16 @@ describe('salesforce search_knowledge', () => {
   });
   it('numbers each result and returns the sources as citation blocks (https link only)', async () => {
     const tool = await setup();
-    const a = await tool.execute({ caseId: CASE_SW9000, query: 'rearmar termostato de seguridad', limit: 5 }, ctx);
+    const own = { session: { ...ctx.session, citeNext: undefined } }; // the numbering lives in the session: each test gets its own
+    const a = await tool.execute({ caseId: CASE_SW9000, query: 'rearmar termostato de seguridad', limit: 5 }, own);
     expect(a.results[0].ref).toBe(1);
     expect(a._bloques).toEqual([expect.objectContaining({ tipo: 'cita', n: 1, titulo: 'Manual SW9000', version: '1.0', enlace: 'https://docs.raypa.example/sw9000.pdf' })]);
     expect(a._bloques[0].fragmento).toMatch(/termostato/);
-    const b = await tool.execute({ caseId: CASE_SW8000, query: 'rearmar termostato de seguridad', limit: 5 }, ctx);
+    const b = await tool.execute({ caseId: CASE_SW8000, query: 'rearmar termostato de seguridad', limit: 5 }, own);
     expect(b._bloques[0]).not.toHaveProperty('enlace'); // an http address is not offered as a link
+    // a second search of the same conversation continues the numbering: two cards never share a [n]
+    expect(b.results[0].ref).toBe(2);
+    expect(b._bloques[0].n).toBe(2);
   });
   it('the model cannot choose the equipment: there is no such input', async () => {
     const tool = await setup();

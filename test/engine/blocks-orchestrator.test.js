@@ -84,6 +84,25 @@ describe('typed confirmations', () => {
     await s.orchestrator.handleConfirm(s.session, { actionId, accepted: true, edicion: { asunto: 'Oferta revisada', cuerpo: 'Texto corregido por mí' } }, s.emit);
     expect(hechos).toEqual([{ ...correo, asunto: 'Oferta revisada', cuerpo: 'Texto corregido por mí' }]);
     expect(s.audit.of('confirm_result').at(-1)).toMatchObject({ outcome: 'accepted', edited: true });
+    expect(JSON.stringify(s.audit.of('confirm_result').at(-1).editedArgs)).toContain('Oferta revisada'); // tied to the proposal
+  });
+
+  it('a cancel that arrives while an edit is being checked leaves nothing to run', async () => {
+    let release;
+    const gate = new Promise((r) => (release = r));
+    const s = prueba([use('praxon_prueba_correo', correo)]);
+    await s.orchestrator.handleUserText(s.session, { text: 'manda la oferta' }, s.emit);
+    const { actionId } = s.last('confirm_request');
+    const tool = s.registry.get(s.session.pending.actions[0].toolName);
+    const original = tool.summarize;
+    tool.summarize = async (a, c) => (await gate, original(a, c));
+    const confirming = s.orchestrator.handleConfirm(s.session, { actionId, accepted: true, edicion: { asunto: 'Otro' } }, s.emit);
+    await new Promise((r) => setTimeout(r, 5)); // the confirmation is now waiting inside summarize
+    await s.orchestrator.dropPending(s.session, 'cancelled_by_user');
+    release();
+    await confirming;
+    expect(hechos).toEqual([]);
+    expect(s.last('error').code).toBe('edicion_rechazada');
   });
 
   it('lines taken out of a table are not part of what runs', async () => {

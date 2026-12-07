@@ -12,6 +12,15 @@ const setup = (opts = {}) => {
 const flush = () => new Promise((r) => setImmediate(r));
 
 describe('AlertService', () => {
+  it('a flood during the cooldown does not make the work grow with the number of events', async () => {
+    const { alerts, sent } = setup();
+    const started = Date.now();
+    for (let i = 0; i < 30_000; i++) alerts.observe({ event: 'ticket_rejected', reason: 'signature', remote: '198.51.100.7' });
+    await flush();
+    expect(Date.now() - started).toBeLessThan(1500); // it took seconds when the list of hits grew without limit
+    expect(sent.filter((m) => m.subject.includes('firma falsa'))).toHaveLength(1); // one alert for the rule, the rest skipped by the cooldown
+  });
+
   it('stays quiet below the threshold and alerts once it is reached', async () => {
     const { alerts, sent } = setup();
     for (let i = 0; i < 9; i++) alerts.observe({ event: 'ticket_rejected', reason: 'signature', remote: '198.51.100.7' });

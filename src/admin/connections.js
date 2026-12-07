@@ -18,6 +18,7 @@ const withTimeout = (work) =>
 
 const failure = (err) => {
   if (err?.name === 'TimeoutError') return 'No responde: tiempo agotado.';
+  if (err?.network) return 'No se puede conectar.'; // nothing answered: the 503 of the client is not a reply
   const status = Number(err?.status ?? err?.statusCode);
   if (status >= 400 && status < 600) return `Responde con un error (${status}).`;
   return 'No se puede conectar.';

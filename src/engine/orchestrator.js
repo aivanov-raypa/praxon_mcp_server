@@ -105,6 +105,9 @@ export class Orchestrator {
         try {
           const args = tool.input.parse(tool.applyEdit(a.args, edicion));
           edited = { args, summary: await tool.summarize(args, { session, user: session.user }) };
+          // summarize yields: a cancel or an expiry may have happened meanwhile (cancel does not take the session lock)
+          const again = checkConfirmation(session.pending, actionId, this.#now());
+          if (!again.ok) throw new Error(CONFIRMATION_ERRORS[again.reason]);
         } catch (err) {
           emit({ type: 'error', code: 'edicion_rechazada', message: `Los cambios no son válidos: ${String(err.message).slice(0, 160)}` });
           return;
@@ -123,7 +126,7 @@ export class Orchestrator {
         actionId,
         tool: pending.actions.map((a) => a.toolName).join(','),
         outcome: accepted ? 'accepted' : 'declined',
-        ...(edited && { edited: true }),
+        ...(edited && { edited: true, editedArgs: auditArgs(this.#registry.get(pending.actions[0].toolName), edited.args) }),
       });
 
       // All actions in the batch are accepted or rejected at once; each one is executed (and audited) separately.
@@ -239,6 +242,7 @@ export class Orchestrator {
         if (turn.aborted) return;
         console.error('[modelo]', String(err.message).slice(0, 500));
         await this.#log({ event: 'model_error', sessionId: session.id, message: err.message });
+        this.#flushBlocks(turn, emit);
         this.#say(turn, emit, { type: 'error', message: err.name === 'BudgetError' ? err.message : 'No he podido consultar el modelo. Inténtalo de nuevo.' });
         return;
       }
@@ -256,6 +260,7 @@ export class Orchestrator {
       if (outcome !== 'done') return;
     }
     await this.#log({ event: 'model_error', sessionId: session.id, message: 'demasiadas iteraciones de herramientas' });
+    this.#flushBlocks(turn, emit);
     this.#say(turn, emit, { type: 'error', message: 'Me he liado con demasiados pasos. ¿Me lo puedes pedir de otra forma?' });
   }
 

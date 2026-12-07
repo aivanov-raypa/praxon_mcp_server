@@ -79,6 +79,8 @@ export class AlertService {
       if (!rule.match(event)) continue;
       const hits = (this.#hits.get(rule.id) ?? []).filter((x) => t - x < rule.windowMinutes * MIN);
       hits.push(t);
+      // Raising needs only `count` timestamps: during the cooldown the list would otherwise grow with the event rate (flood = quadratic CPU).
+      if (hits.length > rule.count) hits.splice(0, hits.length - rule.count);
       this.#hits.set(rule.id, hits);
       if (hits.length >= rule.count) this.#raise(rule, hits.length, event, t);
     }

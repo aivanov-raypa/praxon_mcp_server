@@ -201,7 +201,7 @@ export class HttpSalesforce {
     return { total, cases: records.map(summaryOf) };
   }
 
-  /** Open cases owned by the user or by a queue they belong to, ordered by RAYPA's priority score (oldest first on ties). */
+  /** Open cases owned by the user or by a queue they are a DIRECT member of (queues that contain a public group or role are not followed), ordered by RAYPA's priority score (oldest first on ties). */
   async listMyQueue(actor, { limit }) {
     const user = soqlId(this.#userId ?? actor.user);
     const where = `IsClosed = false AND (OwnerId = '${user}' OR OwnerId IN (SELECT GroupId FROM GroupMember WHERE UserOrGroupId = '${user}'))`;
@@ -230,7 +230,7 @@ const CASE_SUMMARY = 'Id, CaseNumber, Subject, Status, Priority, OwnerId, Owner.
 const dayOf = (iso) => (iso ? String(iso).slice(0, 10) : null);
 const ageDays = (iso) => Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / DAY));
 /** A number that goes into a query: only a small positive integer. */
-const soqlLimit = (n) => Math.min(Math.max(Math.trunc(Number(n)) || 1, 1), 200);
+const soqlLimit = (n) => Math.min(Math.max(Math.trunc(Number(n)) || 5, 1), 200);
 
 /** The case's stage is its Status (the process of RAYPA moves the case through Status values). Queues own cases with a 00G id. */
 function summaryOf(c) {

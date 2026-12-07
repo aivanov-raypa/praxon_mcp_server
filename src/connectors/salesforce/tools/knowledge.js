@@ -38,14 +38,17 @@ export function knowledgeTools({ client, knowledge }) {
         const refs = [...new Set(passages.filter((p) => p.docType === 'historico').map((p) => p.sourceRef).filter(Boolean))];
         const readable = new Set((await Promise.all(refs.map(async (ref) => ((await client.canReadCase(actor, { caseId: ref }).catch(() => false)) ? ref : null)))).filter(Boolean));
         const allowed = passages.filter((p) => p.docType !== 'historico' || (p.sourceRef && readable.has(p.sourceRef))).slice(0, limit);
-        const results = allowed.map((p, i) => ({ ref: i + 1, title: p.title, type: p.docType, version: p.version, language: p.language, appliesTo: p.level, content: p.content }));
+        // Numbers continue across the searches of a conversation, so two cards never share a [n].
+        const base = ctx.session.citeNext ?? 1;
+        ctx.session.citeNext = base + allowed.length;
+        const results = allowed.map((p, i) => ({ ref: base + i, title: p.title, type: p.docType, version: p.version, language: p.language, appliesTo: p.level, content: p.content }));
         // The sources the user sees under the answer: same numbering as the [n] marks. The link is the document's own address
         // (only https); a passage derived from a case (history) never carries one.
         const _bloques = allowed.map((p, i) => ({
           tipo: 'cita',
-          n: i + 1,
-          titulo: p.title,
-          ...(p.version && { version: String(p.version) }),
+          n: base + i,
+          titulo: String(p.title ?? '').slice(0, 200) || 'Documento',
+          ...(p.version && { version: String(p.version).slice(0, 40) }),
           fragmento: String(p.content ?? '').replace(/\s+/g, ' ').slice(0, 400) || p.title,
           ...(p.docType !== 'historico' && p.sourceUrl && safeLink(p.sourceUrl) && { enlace: p.sourceUrl }),
         }));

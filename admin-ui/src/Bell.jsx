@@ -58,9 +58,10 @@ export default function Bell() {
   };
   const close = () => {
     setOpen(false);
-    const now = Date.now();
-    writeSeen(now);
-    setSeen(now);
+    // What was seen is the newest alert the server showed, not the browser's clock (which can be off).
+    const newest = Math.max(seen, ...(data?.recientes ?? []).map((a) => Date.parse(a.ts) || 0));
+    writeSeen(newest);
+    setSeen(newest);
   };
 
   return (
