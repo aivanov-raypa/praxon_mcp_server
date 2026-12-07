@@ -69,7 +69,7 @@ export function readTools(client) {
       connector,
       name: 'search_cases',
       risk: 'read',
-      description: 'Busca casos por texto (número, asunto o descripción) y, opcionalmente, por estado. Devuelve los más recientemente modificados primero. Úsala para localizar el caso que el usuario nombra por texto.',
+      description: 'Busca casos por texto (número o asunto) y, opcionalmente, por estado. Devuelve los más recientemente modificados primero. Úsala para localizar el caso que el usuario nombra por texto.',
       input: z.object({ text: z.string().trim().min(2).max(80), status: z.string().trim().max(40).optional(), limit: z.number().int().min(1).max(10).default(5) }),
       execute: async ({ text, status, limit }, ctx) => withNotice(await client.searchCases(actorOf(ctx), { text, status, limit })),
     }),

@@ -7,6 +7,7 @@ import { MAX_BATCH, resumenDeLote } from './batch.js';
 import { serializeResult, resultText } from '../tools/result.js';
 import { canUse } from '../tools/groups.js';
 import { auditArgs, auditError, toolErrorMessage } from '../audit/args.js';
+import { parseBlocks } from './blocks.js';
 
 const MAX_RESULT_CHARS = 8000;
 
@@ -20,6 +21,8 @@ function newTurn(requestId, audio = false, byUser = false) {
     audio,
     /** The turn originates from a user message (not from a confirmation): only then can there be an explicit order. */
     byUser,
+    /** Blocks tools asked to show: they go out together once the answer is written (sources and tables sit under the text). */
+    blocks: [],
     /** Ordered queue of messages to the app: the audio of each sentence is synthesized in parallel but sent in order. */
     out: Promise.resolve(),
     signal: controller.signal,
@@ -80,7 +83,7 @@ export class Orchestrator {
     });
   }
 
-  handleConfirm(session, { actionId, accepted }, emit) {
+  handleConfirm(session, { actionId, accepted, edicion }, emit) {
     return session.runExclusive(async () => {
       const check = checkConfirmation(session.pending, actionId, this.#now());
       if (!check.ok) {
@@ -89,9 +92,29 @@ export class Orchestrator {
         emit({ type: 'error', message: CONFIRMATION_ERRORS[check.reason] });
         return;
       }
+      // Edits to the proposal (the draft's text, lines taken out) are applied BEFORE consuming the confirmation: if they are not
+      // valid, the proposal stays pending as it was. What runs is exactly what the user saw and approved.
+      let edited = null;
+      if (accepted && edicion) {
+        const [a] = session.pending.actions;
+        const tool = this.#registry.get(a.toolName);
+        if (session.pending.actions.length !== 1 || typeof tool?.applyEdit !== 'function') {
+          emit({ type: 'error', code: 'edicion_rechazada', message: 'Esta acción no admite cambios antes de confirmar.' });
+          return;
+        }
+        try {
+          const args = tool.input.parse(tool.applyEdit(a.args, edicion));
+          edited = { args, summary: await tool.summarize(args, { session, user: session.user }) };
+        } catch (err) {
+          emit({ type: 'error', code: 'edicion_rechazada', message: `Los cambios no son válidos: ${String(err.message).slice(0, 160)}` });
+          return;
+        }
+      }
       const pending = session.pending;
       session.pending = null;
+      if (edited) Object.assign(pending.actions[0], edited);
       const turn = this.#startTurn(session, pending.turn.requestId, pending.turn.audio);
+      const show = (blocks) => turn.blocks.push(...blocks);
       const { assistantContent, toolUses, results } = pending.turn;
       await this.#log({
         event: 'confirm_result',
@@ -100,13 +123,14 @@ export class Orchestrator {
         actionId,
         tool: pending.actions.map((a) => a.toolName).join(','),
         outcome: accepted ? 'accepted' : 'declined',
+        ...(edited && { edited: true }),
       });
 
       // All actions in the batch are accepted or rejected at once; each one is executed (and audited) separately.
       for (const a of pending.actions) {
         const tu = toolUses[a.index];
         results[a.index] = accepted
-          ? await this.#exec(this.#registry.get(a.toolName), a.args, tu, session)
+          ? await this.#exec(this.#registry.get(a.toolName), a.args, tu, session, show)
           : {
               type: 'tool_result',
               tool_use_id: tu.id,
@@ -224,6 +248,7 @@ export class Orchestrator {
       const toolUses = message.content.filter((b) => b.type === 'tool_use');
       if (toolUses.length === 0) {
         if (message.content.length) session.history.push({ role: 'assistant', content: message.content });
+        this.#flushBlocks(turn, emit);
         this.#say(turn, emit, { type: 'assistant_done' });
         return;
       }
@@ -242,6 +267,7 @@ export class Orchestrator {
   async #runTools(session, turn, assistantContent, toolUses, emit) {
     const results = new Array(toolUses.length);
     const batch = [];
+    const show = (blocks) => turn.blocks.push(...blocks);
     for (let k = 0; k < toolUses.length; k++) {
       const tu = toolUses[k];
       const tool = this.#registry.get(tu.name);
@@ -274,7 +300,7 @@ export class Orchestrator {
       }
 
       if (tool.risk === 'write' && this.#isDirect(tool, parsed.data, toolUses, turn, session)) {
-        results[k] = await this.#execDirect(tool, parsed.data, tu, session, emit);
+        results[k] = await this.#execDirect(tool, parsed.data, tu, session, emit, show);
         continue;
       }
 
@@ -292,7 +318,7 @@ export class Orchestrator {
         continue;
       }
 
-      results[k] = await this.#exec(tool, parsed.data, tu, session);
+      results[k] = await this.#exec(tool, parsed.data, tu, session, show);
     }
     if (turn.aborted) return 'aborted';
 
@@ -306,6 +332,16 @@ export class Orchestrator {
         now: this.#now(),
         turn: { assistantContent, toolUses, results, requestId: turn.requestId, audio: turn.audio },
       });
+      // A single proposal can show what exactly will be done (draft, lines, diff) and, if the tool allows it, be corrected first.
+      const only = batch.length === 1 ? this.#registry.get(batch[0].toolName) : null;
+      let block = null;
+      if (typeof only?.preview === 'function') {
+        try {
+          block = parseBlocks([await only.preview(batch[0].args, { session, user: session.user })]).blocks[0] ?? null;
+        } catch (err) {
+          await this.#log({ event: 'tool_call', sessionId: session.id, tool: only.name, ok: false, error: `vista previa: ${err.message}` });
+        }
+      }
       session.pending = pending;
       await this.#log({
         event: 'confirm_requested',
@@ -319,11 +355,13 @@ export class Orchestrator {
       });
       // The question is read with the same voice as the rest; if there is no audio, the app reads it with the Android one.
       const spoken = turn.audio && this.#voice ? await this.#voice.synthesize(`${summary}. ¿Confirmas?`, { signal: turn.signal }).catch(() => null) : null;
+      this.#flushBlocks(turn, emit);
       this.#say(turn, emit, {
         type: 'confirm_request',
         actionId: pending.actionId,
         summary,
         ...(items && { items }),
+        ...(block && { block, editable: typeof only.applyEdit === 'function' }),
         ...(spoken && { audio: { format: spoken.format, data: spoken.data } }),
       });
       return 'paused';
@@ -348,7 +386,7 @@ export class Orchestrator {
     return toolUses.filter((u) => this.#registry.get(u.name)?.risk === 'write').length === 1;
   }
 
-  async #execDirect(tool, args, tu, session, emit) {
+  async #execDirect(tool, args, tu, session, emit, show) {
     let summary;
     try {
       summary = await tool.summarize(args, { session, user: session.user });
@@ -357,12 +395,12 @@ export class Orchestrator {
       return toolError(tu.id, err.message);
     }
     await this.#log({ event: 'direct_write', sessionId: session.id, user: session.user, tool: tool.name, args: auditArgs(tool, args), summary });
-    const res = await this.#exec(tool, args, tu, session);
+    const res = await this.#exec(tool, args, tu, session, show);
     this.#resultCard([{ index: 0, toolName: tool.name, summary }], [res], emit);
     return res;
   }
 
-  async #exec(tool, args, tu, session) {
+  async #exec(tool, args, tu, session, show = null) {
     // Last barrier: a confirmation pending from before the pause does not run either.
     if (tool.risk === 'write' && this.#pause?.active) {
       await this.#log({ event: 'tool_call', sessionId: session.id, tool: tool.name, ok: false, error: 'bloqueada: modo pausa' });
@@ -381,13 +419,30 @@ export class Orchestrator {
     }
     const started = this.#now();
     try {
-      const content = serialize(await tool.execute(args, { session, user: session.user }));
+      const content = serialize(this.#blocksOf(await tool.execute(args, { session, user: session.user }), show));
       await this.#log({ event: 'tool_call', ...base, ok: true, durationMs: this.#now() - started, result: tool.connector === 'salesforce' ? `[omitido: texto de Salesforce] ${resultText(content).length} caracteres` : resultText(content).slice(0, 500) });
       return { type: 'tool_result', tool_use_id: tu.id, content };
     } catch (err) {
       await this.#log({ event: 'tool_call', ...base, ok: false, durationMs: this.#now() - started, error: auditError(tool, err) });
       return toolError(tu.id, toolErrorMessage(tool, err));
     }
+  }
+
+  #flushBlocks(turn, emit) {
+    if (!turn.blocks.length) return;
+    this.#say(turn, emit, { type: 'blocks', blocks: turn.blocks.splice(0) });
+  }
+
+  /**
+   * A tool can return `_bloques` (see blocks.js): they go to the app, validated, and the model only learns how many were shown
+   * (it must not repeat them in its answer, and it never gets the chance to alter what the user sees).
+   */
+  #blocksOf(out, show) {
+    if (!out || typeof out !== 'object' || Array.isArray(out) || !('_bloques' in out)) return out;
+    const { _bloques, ...rest } = out;
+    const { blocks, rejected } = parseBlocks(_bloques);
+    if (blocks.length && show) show(blocks);
+    return { ...rest, bloques_mostrados: show ? blocks.length : 0, ...(rejected && { bloques_rechazados: rejected }) };
   }
 
   async #log(event) {

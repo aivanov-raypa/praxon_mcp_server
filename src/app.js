@@ -3,6 +3,7 @@ import { ownerKey } from './engine/identity.js';
 import { PgAudit } from './audit/pg.js';
 import { withIdentityContext } from './audit/context.js';
 import { AlertService, withAlerts } from './alerts/alerts.js';
+import { createConnections } from './admin/connections.js';
 import { createMailer } from './admin/mailer.js';
 import { createPool } from './db/pool.js';
 import { createAdmin } from './admin/index.js';
@@ -11,6 +12,7 @@ import { createKnowledge } from './knowledge/index.js';
 import { FakeSalesforce } from './connectors/salesforce/fake.js';
 import { HttpSalesforce } from './connectors/salesforce/http_client.js';
 import { SalesforceOAuth } from './connectors/salesforce/oauth.js';
+import { StaticTokenOAuth } from './connectors/salesforce/dev_token.js';
 import { PgOAuthStore } from './connectors/salesforce/oauth_store.js';
 import { createOAuthHandler } from './connectors/salesforce/oauth_routes.js';
 import { RateLimiter } from './server/rate_limiter.js';
@@ -151,7 +153,9 @@ export function createApp(config, overrides = {}) {
           now: overrides.now,
         }))
       : null;
-  const salesforce = overrides.salesforce ?? (config.SALESFORCE_MODE === 'fake' ? new FakeSalesforce({ now: overrides.now }) : sfOAuth ? new HttpSalesforce({ oauth: sfOAuth, apiVersion: config.SF_API_VERSION }) : null);
+  // SALESFORCE_MODE=dev (development only): a fixed sandbox token, acting as one Salesforce user, for the admin console chat.
+  const devOAuth = config.SALESFORCE_MODE === 'dev' ? new StaticTokenOAuth({ token: config.SF_DEV_ACCESS_TOKEN, instanceUrl: config.SF_DEV_INSTANCE_URL }) : null;
+  const salesforce = overrides.salesforce ?? (config.SALESFORCE_MODE === 'fake' ? new FakeSalesforce({ now: overrides.now }) : devOAuth ? new HttpSalesforce({ oauth: devOAuth, apiVersion: config.SF_API_VERSION, userId: config.SF_DEV_USER_ID }) : sfOAuth ? new HttpSalesforce({ oauth: sfOAuth, apiVersion: config.SF_API_VERSION }) : null);
   // Technical knowledge base (RAG): searched only from Salesforce tools, always limited to the case's equipment. See docs/rag.md.
   const knowledge = overrides.knowledge ?? (config.RAG_ENABLED && db ? createKnowledge({ db, config }) : null);
   if (salesforce) registry.registerConnector(createSalesforceConnector({ client: salesforce, knowledge }));
@@ -215,9 +219,10 @@ export function createApp(config, overrides = {}) {
     ? new AgentService({ myraypa, reader: githubReader, merger, dispatcher: github, audit, config, pause, now: overrides.now, onChange: () => { server?.broadcast({ type: 'agents_changed' }); server?.broadcast(triage.view()); } })
     : null;
   const panels = createPanels({ config, pause, budget, google, myraypa, audit, registry, toolControl, triage, agents, reminderStore, memory, context: { count: (owner) => continuity.count(owner), list: (owner) => continuity.list(owner), forget: async (owner) => { const n = await continuity.clear(owner); server.sessions.forget(owner); return n; } }, connections: () => server?.connections() ?? [], isOwner: (identity) => server.canApprove(identity), now: overrides.now });
-  const admin = createAdmin({ config, db, audit, registry, toolControl, pause, budget, mailer: overrides.mailer ?? mailer, now: overrides.now });
+  const connections = createConnections({ config, db, myraypa, githubReader, alerts, now: overrides.now });
+  const admin = createAdmin({ config, db, audit, registry, toolControl, pause, budget, knowledge, conversations, panels, usage, agents, triage, alerts, connections, mailer: overrides.mailer ?? mailer, now: overrides.now });
   const sfOAuthRoutes = sfOAuth && createOAuthHandler({ oauth: sfOAuth, ticketVerifier, allowedOrigins: config.SF_ALLOWED_ORIGINS, audit, limiter: new RateLimiter({ max: 60, windowMs: 60_000 }), ipOf: (req) => clientIp(req, config.ADMIN_TRUST_PROXY) });
-  server = createServer({ config, sfOAuth: sfOAuthRoutes, orchestrator, admin: admin?.router, healthCheck: db && (() => db.query('select 1')), audit, ticketVerifier, conversations, triage, myraypa, auth: overrides.auth, authLimiter: overrides.authLimiter, stt, voice, agents, usage, panels, onSessionEnd: (session) => !isSalesforce(session.groups) && config.CONTINUITY_ENABLED && summarizeSession({ model, config, store: continuity, session, owner: ownerKey(session) }), onConnection: (identity, emit) => reminders?.flush(ownerKey(identity), emit) });
+  server = createServer({ config, sfOAuth: sfOAuthRoutes, orchestrator, admin: admin?.router, adminTickets: admin?.tickets, adminSessionAlive: admin && ((token) => admin.auth.sessionAlive(token)), healthCheck: db && (() => db.query('select 1')), audit, ticketVerifier, conversations, triage, myraypa, auth: overrides.auth, authLimiter: overrides.authLimiter, stt, voice, agents, usage, panels, onSessionEnd: (session) => !isSalesforce(session.groups) && config.CONTINUITY_ENABLED && summarizeSession({ model, config, store: continuity, session, owner: ownerKey(session) }), onConnection: (identity, emit) => reminders?.flush(ownerKey(identity), emit) });
   reminders = new ReminderService({ store: reminderStore, deliver: (owner, msg) => server.notify(owner, msg) });
   // Started from index.js (start); nothing is scheduled in tests.
   const scheduler = new TriageScheduler({

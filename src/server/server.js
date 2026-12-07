@@ -13,6 +13,7 @@ import { clientIp } from './client-ip.js';
 import { isSalesforceIdentity, ownerKey, runAsUser } from '../engine/identity.js';
 import { hasGroup } from '../tools/groups.js';
 import { TicketError, ticketFromProtocols } from '../auth/ticket.js';
+import { isAdminTicket } from '../admin/ws-tickets.js';
 
 /** Restricted entries: text conversation only. Everything else (panels, agents, proposals, usage, dictation, voice) is out. */
 const RESTRICTED_KINDS = new Set(['gateway', 'salesforce']);
@@ -22,6 +23,7 @@ const WEB_MESSAGES = new Set(['user_text', 'confirm', 'cancel']);
 const SESSION_MAX_IDLE_MS = 12 * 60 * 60 * 1000;
 
 const REVERIFY_MS = 60_000;
+export const ADMIN_ORG = 'admin';
 
 /**
  * WebSocket server (/ws) + /health. Authentication happens in the handshake (HTTP 401):
@@ -49,6 +51,9 @@ export function createServer({
   ticketVerifier = null,
   conversations = null,
   admin = null,
+  adminTickets = null,
+  adminSessionAlive = null,
+  adminLimiter = new RateLimiter({ max: config.AUTH_FAIL_MAX ?? 20, windowMs: (config.AUTH_FAIL_WINDOW_MINUTES ?? 10) * 60_000 }),
   sfOAuth = null,
   healthCheck = null,
 }) {
@@ -126,7 +131,27 @@ export function createServer({
     handleProtocols: (protocols) => (protocols.has('praxon.v1') ? 'praxon.v1' : false),
     verifyClient: (info, done) => {
       const ip = ipOf(info.req);
-      const ticket = ticketVerifier ? ticketFromProtocols(info.req.headers['sec-websocket-protocol']) : null;
+      const offered = ticketFromProtocols(info.req.headers['sec-websocket-protocol']);
+      // A console administrator: one-time ticket issued after password + second factor (src/admin/ws-tickets.js).
+      if (adminTickets && isAdminTicket(offered)) {
+        // Its own limiter: a shared office IP with a few expired tickets must not block the phones (authLimiter).
+        if (adminLimiter.blocked(ip)) return done(false, 429, 'Too Many Requests');
+        const granted = adminTickets.consume(offered);
+        if (!granted) {
+          adminLimiter.take(ip);
+          log({ event: 'admin_ticket_rejected', remote: ip });
+          return done(false, 401, 'Unauthorized');
+        }
+        const key = `admin:${granted.email}`;
+        if ([...wss.clients].filter((c) => c.identity?.key === key).length >= (config.ADMIN_MAX_CONNECTIONS ?? 5)) return done(false, 429, 'Too Many Requests');
+        // email stays null: toward MyRAYPA the console acts as the service user, never as whoever an admin's address says (it is not verified).
+        const identity = { kind: 'admin', user: key, email: null, displayEmail: granted.email, key, groups: config.ADMIN_CHAT_GROUPS ?? ['base', 'tickets', 'agentes'], deviceId: null, expiresAt: granted.sessionExpiresAt ?? undefined };
+        Object.defineProperty(identity, 'adminToken', { value: granted.token, enumerable: false }); // the console session this socket lives and dies with
+        info.req.praxonIdentity = identity;
+        log({ event: 'admin_chat_open', admin: granted.email, remote: ip });
+        return done(true);
+      }
+      const ticket = ticketVerifier ? offered : null;
       if (ticket && ticketLimiter.blocked(ip)) return done(false, 429, 'Too Many Requests');
       if (!ticket && authLimiter.blocked(ip)) return done(false, 429, 'Too Many Requests');
       if (ticket) {
@@ -179,7 +204,7 @@ export function createServer({
   // General notices (automatic review, agents) are for the technical team: they never reach other people's web connections.
   const broadcast = (msg) => {
     // Whitelist: technical team only (paired devices and legacy token). Never web or Salesforce.
-    for (const client of wss.clients) if (client.readyState === client.OPEN && (client.identity?.kind === 'device' || client.identity?.kind === 'legacy')) client.send(JSON.stringify(msg));
+    for (const client of wss.clients) if (client.readyState === client.OPEN && (client.identity?.kind === 'device' || client.identity?.kind === 'legacy' || client.identity?.kind === 'admin')) client.send(JSON.stringify(msg));
   };
 
   async function handleProposals(msg, emit, broadcast, identity) {
@@ -220,6 +245,11 @@ export function createServer({
 
   /** Who can merge or request changes: MERGE_ALLOWED_USERS (emails). Empty = any paired device; the shared token never. */
   function canApprove(identity) {
+    if (identity.kind === 'admin') {
+      // Password + second factor already passed. MERGE_ALLOWED_USERS, if set, restricts them too (by the address they signed in with).
+      const list = config.MERGE_ALLOWED_USERS ?? [];
+      return !list.length || list.includes(String(identity.displayEmail ?? '').toLowerCase());
+    }
     if (isSalesforceIdentity(identity)) return false; // never by default: administration is not opened to whoever enters with a ticket
     if (identity.kind === 'gateway' && !hasGroup(identity, 'agentes')) return false;
     const list = config.MERGE_ALLOWED_USERS ?? [];
@@ -287,6 +317,14 @@ export function createServer({
   /** Revalidates device and gateway connections against MyRAYPA: closes revoked ones and renews the groups of the rest. */
   async function reverifyConnections() {
     await Promise.all([...wss.clients].map(async (ws) => {
+      if (ws.identity?.kind === 'admin') {
+        // Closes with the console session: logout, expiry, idle, password change or removal of the administrator.
+        if (adminSessionAlive && !(await adminSessionAlive(ws.identity.adminToken).catch(() => true))) {
+          log({ event: 'admin_chat_closed', admin: ws.identity.displayEmail });
+          ws.close(4401, 'session_ended');
+        }
+        return;
+      }
       if (ws.identity?.kind !== 'device' && ws.identity?.kind !== 'gateway') return;
       try {
         const id = await (ws.identity.kind === 'gateway' ? auth.verifyUser(ws.identity.email, { fresh: true }) : auth.verify(ws.identity.token, { fresh: true }));
@@ -302,12 +340,15 @@ export function createServer({
     }));
   }
 
-  /** Persistent conversation: only with a Salesforce identity (org + user). Loads the history the first time the session is used. */
+  /** Who keeps a persistent conversation: Salesforce agents (org + user) and console administrators (org 'admin' + their account). */
+  const convKey = (identity, session) => (isSalesforceIdentity(identity) ? { org: identity.org, user: identity.user, sessionId: session.id } : identity.kind === 'admin' ? { org: ADMIN_ORG, user: identity.user, sessionId: session.id } : null);
+
+  /** Persistent conversation. Loads the history the first time the session is used. */
   function hydrate(session, identity) {
-    if (!conversations || !isSalesforceIdentity(identity) || session.hydrated) return Promise.resolve();
+    if (!conversations || !convKey(identity, session) || session.hydrated) return Promise.resolve();
     // A single shared load: two consecutive messages wait for the same one. If it fails, it is not marked as loaded nor saved over.
     session.hydrating ??= conversations
-      .load({ org: identity.org, user: identity.user, sessionId: session.id })
+      .load(convKey(identity, session))
       .then((prev) => {
         if (!session.history.length) session.history.push(...prev);
         session.hydrated = true;
@@ -320,9 +361,9 @@ export function createServer({
   }
 
   async function persist(session, identity) {
-    if (!conversations || !isSalesforceIdentity(identity) || !session.hydrated) return;
+    if (!conversations || !convKey(identity, session) || !session.hydrated) return;
     try {
-      await conversations.save({ org: identity.org, user: identity.user, sessionId: session.id }, session.history);
+      await conversations.save(convKey(identity, session), session.history);
     } catch (err) {
       console.error('[conversacion]', err.message);
     }

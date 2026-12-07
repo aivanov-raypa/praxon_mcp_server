@@ -4,7 +4,7 @@ import { HttpError } from '../../http/helpers.js';
  * GET  /admin/api/status                  pause, budget and counters.
  * POST /admin/api/pause { on, motivo? }   emergency switch: while it is on, Praxon makes no changes.
  */
-export function statusRoutes({ pause, budget, registry, startedAt = Date.now() }) {
+export function statusRoutes({ pause, budget, registry, alerts = null, startedAt = Date.now() }) {
   return [
     {
       method: 'GET',
@@ -16,6 +16,7 @@ export function statusRoutes({ pause, budget, registry, startedAt = Date.now() }
           budget: budget?.status() ?? null,
           tools: { total: tools.length, disabled: tools.filter((t) => registry.isDisabled(t.name)).length },
           uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
+          avisos: alerts ? { ultimo: alerts.lastRaisedAt ? new Date(alerts.lastRaisedAt).toISOString() : null } : null,
         };
       },
     },

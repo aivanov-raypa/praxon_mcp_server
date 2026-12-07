@@ -75,14 +75,15 @@ create table if not exists admins (
 create or replace function praxon_admins_limit() returns trigger as $$
 begin
   perform pg_advisory_xact_lock(727002);
-  if (select count(*) from admins) >= 2 then
-    raise exception 'there can be at most 2 administrators';
+  if (select count(*) from admins) >= 10 then
+    raise exception 'there can be at most 10 administrators';
   end if;
   return new;
 end;
 $$ language plpgsql;
 drop trigger if exists admins_max_two on admins;
-create trigger admins_max_two before insert on admins for each row execute function praxon_admins_limit();
+drop trigger if exists admins_limit on admins;
+create trigger admins_limit before insert on admins for each row execute function praxon_admins_limit();
 
 create table if not exists admin_sessions (
   token_hash text primary key,

@@ -16,7 +16,7 @@ export class PgAdminStore {
     return rows;
   }
 
-  /** Throws if there are already 2 administrators (enforced by a trigger, safe under concurrency). */
+  /** Throws if there are already 10 administrators (enforced by a trigger, safe under concurrency). */
   async create({ email, passwordHash, totpSecretEnc }) {
     const { rows } = await this.#db.query('insert into admins (email, password_hash, totp_secret_enc) values ($1,$2,$3) returning id', [email, passwordHash, totpSecretEnc]);
     return rows[0].id;
@@ -35,6 +35,13 @@ export class PgAdminStore {
   async remove(email) {
     const { rows } = await this.#db.query('delete from admins where email = $1 returning id', [email]);
     return rows.length;
+  }
+
+  /** Removes an administrator unless it is the last one, in a single statement (two concurrent removals cannot leave none). Returns 'removed' | 'last' | 'missing'. */
+  async removeKeepingOne(email) {
+    const { rowCount } = await this.#db.query('delete from admins where email = $1 and (select count(*) from admins) > 1', [email]);
+    if (rowCount) return 'removed';
+    return (await this.getByEmail(email)) ? 'last' : 'missing';
   }
 
   async setPassword(email, passwordHash) {
@@ -113,6 +120,11 @@ export class PgAdminStore {
 
   async deleteSession(tokenHash) {
     await this.#db.query('delete from admin_sessions where token_hash = $1', [tokenHash]);
+  }
+
+  /** Closes every session of an administrator except the one with this token hash (the one that is changing the password). */
+  async deleteSessionsExcept(adminId, tokenHash) {
+    await this.#db.query('delete from admin_sessions where admin_id = $1 and token_hash <> coalesce($2, $3)', [adminId, tokenHash, '']);
   }
 
   async deleteSessionsOf(adminId) {

@@ -86,7 +86,9 @@ describe('withAlerts', () => {
     const audit = withAlerts({ record: async (e) => written.push(e), tail: async () => ['t'] }, alerts);
     await audit.record({ event: 'pause_on' });
     await flush();
-    expect(written).toHaveLength(1);
+    expect(written[0]).toEqual({ event: 'pause_on' });
+    expect(written[1]).toMatchObject({ event: 'alert_raised', rule: 'pause', emailed: true, last: { event: 'pause_on' } }); // what the console's bell reads
+    expect(written).toHaveLength(2);
     expect(sent).toHaveLength(1);
     expect(await audit.tail()).toEqual(['t']);
   });
@@ -99,9 +101,28 @@ describe('withAlerts', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0].subject).toContain('auditoría');
   });
-  it('returns the audit untouched when alerts are off', () => {
-    const audit = { record: async () => {} };
-    expect(withAlerts(audit, new AlertService({ mailer: null, to: [] }))).toBe(audit);
+  it('without email the alert is still recorded for the bell, and no email is attempted', async () => {
+    const written = [];
+    const audit = withAlerts({ record: async (e) => written.push(e), tail: async () => ['t'] }, new AlertService({ mailer: null, to: [] }));
+    await audit.record({ event: 'pause_on' });
+    await flush();
+    expect(written.at(-1)).toMatchObject({ event: 'alert_raised', rule: 'pause', emailed: false });
+    expect(await audit.tail()).toEqual(['t']);
+  });
+  it('a recorded alert is never evaluated again (no loop)', async () => {
+    const { alerts } = setup();
+    const written = [];
+    const audit = withAlerts({ record: async (e) => written.push(e) }, alerts);
+    await audit.record({ event: 'pause_on' });
+    await flush();
+    await flush();
+    expect(written.filter((e) => e.event === 'alert_raised')).toHaveLength(1);
+  });
+  it('exposes the rules and how many addresses get the email, never the addresses', () => {
+    const { alerts } = setup();
+    expect(alerts.rules.find((r) => r.id === 'pause')).toMatchObject({ title: expect.any(String), count: 1 });
+    expect(alerts.recipients).toBe(1);
+    expect(JSON.stringify(alerts.rules)).not.toContain('@');
   });
 });
 

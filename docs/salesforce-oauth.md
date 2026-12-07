@@ -50,3 +50,27 @@ Sin `DATABASE_URL`, `SF_TICKET_PUBLIC_KEY` y `SF_ALLOWED_ORIGINS` Praxon no arra
 ## Pendiente: los datos de RAYPA
 
 El cliente ya habla con la API como el usuario, con tiempos de espera, renovación del token y errores en castellano sin datos de Salesforce. Pero las ocho herramientas de consulta responden «todavía no está configurada» (501) hasta que se conozca el modelo de datos real: el nombre de API de los campos del Case (etapa, prioridad, propietario, cuenta, contacto, equipo), cómo se guarda el historial de etapas, qué campos pide cada etapa y el objeto de los correos. Con eso se escriben las consultas SOQL (siempre con los ayudantes de `soql.js`).
+
+
+## Probar la lectura sin el LWC (solo desarrollo)
+
+Para probar las herramientas de lectura desde el chat de la consola de administración antes de tener el LWC ni el OAuth por usuario, existe `SALESFORCE_MODE=dev`. Usa un token fijo de una sandbox y actúa como un único usuario de Salesforce. Está pensado solo para tu equipo local:
+
+- Solo se admite con `NODE_ENV=development` o `test`, y solo con una instancia `https://<nombre>.sandbox.my.salesforce.com` (una org de producción se rechaza al arrancar).
+- No hay refresco: el token caduca (unas 2 horas) y habrá que repetir el paso 1.
+
+1. Obtén el token con `sf org display --target-org <alias> --verbose` (copia `Access Token` e `Instance Url`). Tu Id de usuario sale de `sf data query -o <alias> -q "SELECT Id FROM User WHERE Username = 'tu usuario'"`.
+2. En el `.env` local:
+
+```
+NODE_ENV=development
+SALESFORCE_MODE=dev
+SF_DEV_ACCESS_TOKEN=...
+SF_DEV_INSTANCE_URL=https://raypa--dev4.sandbox.my.salesforce.com
+SF_DEV_USER_ID=005...
+ADMIN_CHAT_GROUPS=base,sf-read
+```
+
+3. Reinicia Praxon y pregunta en el chat de la consola por un caso (por ejemplo «¿qué tengo en mi cola?» o «resume el caso 00012345»).
+
+El token da acceso con los permisos del usuario del que se obtuvo, así que el `.env` no debe subirse a ningún sitio. Con `sf-read` en el chat de administración, ese chat usa el prompt del agente de servicio y solo las herramientas de Salesforce y las básicas.

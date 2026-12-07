@@ -33,13 +33,13 @@ beforeEach(async () => {
 const attempt = (over = {}) => auth.login({ email: 'ana@raypa.com', password: PASSWORD, code: code(), ip: '1.1.1.1', ...over });
 
 describe('administrator creation', () => {
-  it('normalizes the email, validates the input and never allows more than 2 admins', async () => {
+  it('normalizes the email, validates the input and never allows more than 10 admins', async () => {
     expect(admin.email).toBe('ana@raypa.com');
     expect(admin.otpauth).toContain('otpauth://totp/');
     await expect(auth.createAdmin({ email: 'bad', password: PASSWORD })).rejects.toThrow('invalid email');
     await expect(auth.createAdmin({ email: 'b@raypa.com', password: 'short' })).rejects.toThrow('at least');
-    await auth.createAdmin({ email: 'b@raypa.com', password: PASSWORD });
-    await expect(auth.createAdmin({ email: 'c@raypa.com', password: PASSWORD })).rejects.toThrow('at most 2');
+    for (let i = 1; i < 10; i++) await auth.createAdmin({ email: `b${i}@raypa.com`, password: PASSWORD });
+    await expect(auth.createAdmin({ email: 'c@raypa.com', password: PASSWORD })).rejects.toThrow('at most 10');
   });
   it('requires a 256-bit hex key', () => {
     expect(() => new AdminAuth({ store: {}, audit: {}, encryptionKey: 'short' })).toThrow('ADMIN_ENCRYPTION_KEY');

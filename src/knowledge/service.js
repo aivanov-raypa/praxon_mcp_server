@@ -4,6 +4,9 @@ import { hasScope, normalizeScope } from './scope.js';
 
 export class KnowledgeError extends Error {}
 
+/** Kinds of document accepted by the knowledge base. */
+export const DOC_TYPES = ['manual', 'guia_instalacion', 'guia_servicio', 'recambios', 'errores', 'informe', 'oferta', 'historico', 'otro'];
+
 const TEXT_MIN = 20;
 const TEXT_MAX = 3_000_000;
 
@@ -21,10 +24,12 @@ export class KnowledgeService {
    * Stores a document as a DRAFT: nothing is searched until an administrator approves it (approve()).
    * The scope is mandatory: without it the document would answer for every equipment.
    */
-  async ingest({ title, docType, language = 'es', version = null, sourceUrl = null, scope, text, createdBy = null }) {
+  async ingest({ title, docType, language = 'es', version = null, sourceUrl = null, sourceRef = null, scope, text, createdBy = null }) {
     const s = normalizeScope(scope);
     if (!hasScope(s)) throw new KnowledgeError('Indica a qué equipo aplica el documento (familia, grupo, serie o modelo).');
-    if (!String(title ?? '').trim() || !String(docType ?? '').trim()) throw new KnowledgeError('Faltan el título o el tipo de documento.');
+    if (!String(title ?? '').trim()) throw new KnowledgeError('Falta el título del documento.');
+    if (!DOC_TYPES.includes(docType)) throw new KnowledgeError(`Tipo de documento no válido. Opciones: ${DOC_TYPES.join(', ')}.`);
+    if (!/^[a-z]{2}$/.test(String(language))) throw new KnowledgeError('Idioma no válido (código de dos letras, p. ej. es).');
     const body = String(text ?? '');
     if (body.trim().length < TEXT_MIN) throw new KnowledgeError('El documento no tiene texto.');
     if (body.length > TEXT_MAX) throw new KnowledgeError('El documento es demasiado grande.');
@@ -33,7 +38,13 @@ export class KnowledgeService {
     if (existing) return { id: existing, duplicate: true, chunks: 0 };
     const chunks = splitText(body);
     const embeddings = await this.#embedder.embed(chunks);
-    const id = await this.#store.addDocument({ title: String(title).trim().slice(0, 200), docType: String(docType).trim().slice(0, 60), language, version, sourceUrl, scope: s, contentHash, createdBy }, chunks, embeddings);
+    let id;
+    try {
+      id = await this.#store.addDocument({ title: String(title).trim().slice(0, 200), docType, language, version, sourceUrl, sourceRef: sourceRef ? String(sourceRef).slice(0, 40) : null, scope: s, contentHash, createdBy }, chunks, embeddings);
+    } catch (err) {
+      if (err?.code === '23505') return { id: await this.#store.findByHash(contentHash), duplicate: true, chunks: 0 }; // same content uploaded at the same time
+      throw err;
+    }
     return { id, duplicate: false, chunks: chunks.length };
   }
 
@@ -41,8 +52,16 @@ export class KnowledgeService {
     return this.#store.setStatus(id, 'approved', by);
   }
 
+  approveDrafts(docType, by) {
+    return this.#store.approveDrafts(docType, by);
+  }
+
   supersede(id) {
     return this.#store.setStatus(id, 'superseded');
+  }
+
+  preview(id) {
+    return this.#store.preview(id);
   }
 
   list() {

@@ -101,7 +101,7 @@ Comprobación (con `psql` y el usuario `praxon_app`): `delete from audit_events;
 
 ```bash
 cd /opt/praxon
-bash deploy/tools.sh node src/cli/admin.js create ana@raypa.com     # máximo 2
+bash deploy/tools.sh node src/cli/admin.js create ana@raypa.com     # máximo 10
 bash deploy/tools.sh node src/cli/admin.js list
 ```
 Pide la contraseña (mínimo 14 caracteres). Con `ADMIN_2FA=totp` muestra un QR para la app autenticadora; con `ADMIN_2FA=email` no hace falta nada más. Después entra en `https://praxon.raypa.com/admin`.
@@ -156,8 +156,8 @@ Todo como usuario `praxon`, desde `/opt/praxon`.
 **¿Hace falta PM2 con Docker?** No. PM2 sirve para mantener vivo y reiniciar un proceso Node en una máquina sin más; con Docker lo hace el propio Docker: `restart: unless-stopped` reinicia el contenedor si el proceso cae y también al arrancar el servidor (Docker arranca con el sistema). Además PM2 en modo clúster levantaría varias copias del proceso, y Praxon guarda las sesiones de WebSocket en memoria, así que de momento debe ser **una sola instancia**. Meter PM2 dentro del contenedor solo añade una capa que oculta los fallos al `HEALTHCHECK`.
 
 **¿La consola funciona igual con Docker?** Sí. La consola es parte del mismo proceso Node (rutas `/admin`), así que viaja dentro del mismo contenedor y Nginx ya la enruta. Las secciones que vengan después (chat de pruebas, conexiones, RAG) también. Lo único a tener en cuenta:
-- El sistema de ficheros del contenedor es de solo lectura: todo lo que la consola deba guardar va a PostgreSQL o al volumen `data`. El futuro RAG irá en PostgreSQL (extensión `pgvector`, disponible en el gestionado de DigitalOcean).
-- Si se añade subida de ficheros (documentos del RAG), habrá que subir `client_max_body_size` solo en esa ruta de Nginx.
+- El sistema de ficheros del contenedor es de solo lectura: todo lo que la consola deba guardar va a PostgreSQL o al volumen `data`. El RAG vive en PostgreSQL (extensión `pgvector`, disponible en el gestionado de DigitalOcean; ver `docs/rag.md`).
+- La subida de documentos del RAG tiene su propia ruta en Nginx con `client_max_body_size 21m`; el resto sigue en 64k.
 - Los comandos de administración se ejecutan con `docker compose exec praxon ...`.
 - Si las conexiones guardan sus secretos en variables de entorno, cambiarlos exige editar `.env` y `docker compose up -d`; si los guarda la consola (cifrados en PostgreSQL), no. Es la decisión pendiente.
 

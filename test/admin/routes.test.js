@@ -102,14 +102,3 @@ describe('status and pause', () => {
     expect((await post('/pause', { on: 'yes' })).status).toBe(400);
   });
 });
-
-describe('ui files', () => {
-  it.each(['app', 'lib', 'status', 'audit', 'tools'])('serves %s.js', async (name) => {
-    const res = await fetch(`${base}/admin/${name}.js`);
-    expect(res.status).toBe(200);
-    expect(res.headers.get('content-type')).toContain('javascript');
-  });
-  it('does not serve anything outside the fixed list (no path traversal)', async () => {
-    for (const p of ['/admin/../package.json', '/admin/%2e%2e/package.json', '/admin/store.js', '/admin/ui/index.html']) expect((await fetch(`${base}${p}`)).status).toBe(404);
-  });
-});

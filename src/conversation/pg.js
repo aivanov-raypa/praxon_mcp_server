@@ -5,6 +5,8 @@
 import { safeJson } from '../db/json.js';
 
 const MAX_ROW_CHARS = 250_000;
+/** The text a person typed in a history message (not tool results). */
+export const userText = (m) => (typeof m.content === 'string' ? m.content : (m.content ?? []).filter((b) => b.type === 'text').map((b) => b.text).join(' ')).trim();
 
 export class PgConversationStore {
   #db;
@@ -34,6 +36,22 @@ export class PgConversationStore {
        on conflict (org, user_id, session_id) do update set history = excluded.history, updated_at = now()`,
       [org, user, sessionId, safeJson(trimmed)],
     );
+  }
+
+  /** A person's conversations, most recent first: [{sessionId, updatedAt, title}] (the title is the start of the first thing they said). */
+  async list({ org, user, limit = 30 }) {
+    const { rows } = await this.#db.query('select session_id, history, updated_at from conversations where org=$1 and user_id=$2 order by updated_at desc limit $3', [org, user, limit]);
+    return rows.map((r) => {
+      const h = typeof r.history === 'string' ? JSON.parse(r.history) : r.history;
+      const first = Array.isArray(h) ? h.find((m) => m.role === 'user' && userText(m)) : null;
+      return { sessionId: r.session_id, updatedAt: new Date(r.updated_at).toISOString(), title: (first ? userText(first) : 'Conversación').slice(0, 80) };
+    });
+  }
+
+  /** Deletes one conversation of a person. Returns true if it existed. */
+  async remove({ org, user, sessionId }) {
+    const { rows } = await this.#db.query('delete from conversations where org=$1 and user_id=$2 and session_id=$3 returning session_id', [org, user, sessionId]);
+    return rows.length > 0;
   }
 
   /** Forgets a user's conversations (right to erasure). Returns how many it deleted. */

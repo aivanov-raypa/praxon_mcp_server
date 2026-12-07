@@ -1,0 +1,125 @@
+@import 'tailwindcss';
+
+/* Same palette as the Praxon mobile app (res/values/colors.xml): graphite, bone and one amber for warnings. */
+@theme {
+  --color-deep: #0c0c0e;
+  --color-panel: #141416;
+  --color-raised: #1a1a1d;
+  --color-line: #2e2e31;
+  --color-ink: #e8e4da;
+  --color-muted: #8a877f;
+  --color-accent: #e8e4da;
+  --color-ok: #9db59a;
+  --color-warn: #c9a66b;
+  --color-off: #55534f;
+  --color-alert: #c46a5e;
+  --color-diff-add: #17251c;
+  --color-diff-del: #2a1a18;
+  --font-sans: Roboto, ui-sans-serif, system-ui, 'Segoe UI', sans-serif;
+  --font-display: Roboto, ui-sans-serif, system-ui, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Roboto Mono', monospace;
+  --animate-scan: scan 1400ms linear infinite;
+  --animate-tip: tip 160ms ease-out both;
+  --animate-rise: rise 500ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  @keyframes scan {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(320%);
+    }
+  }
+  @keyframes tip {
+    from {
+      opacity: 0;
+      translate: -6px 0;
+    }
+  }
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    scrollbar-color: var(--color-line) transparent;
+    scrollbar-width: thin;
+  }
+  body {
+    @apply bg-deep font-sans text-ink antialiased;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-accent;
+  }
+  ::selection {
+    @apply bg-accent/25;
+  }
+}
+
+@layer components {
+  /* Diagnostic panel (HudFrame in the app): a thin line with the four corners marked. --hud sets the corner colour. */
+  .hud {
+    --hud: var(--color-muted);
+    border: 1px solid var(--color-line);
+    background-color: var(--color-panel);
+    background-image:
+      linear-gradient(var(--hud), var(--hud)), linear-gradient(var(--hud), var(--hud)), linear-gradient(var(--hud), var(--hud)), linear-gradient(var(--hud), var(--hud)),
+      linear-gradient(var(--hud), var(--hud)), linear-gradient(var(--hud), var(--hud)), linear-gradient(var(--hud), var(--hud)), linear-gradient(var(--hud), var(--hud));
+    background-position: left top, left top, right top, right top, left bottom, left bottom, right bottom, right bottom;
+    background-size: 12px 2px, 2px 12px, 12px 2px, 2px 12px, 12px 2px, 2px 12px, 12px 2px, 2px 12px;
+    background-repeat: no-repeat;
+  }
+  .hud-warn {
+    --hud: var(--color-warn);
+  }
+  .hud-alert {
+    --hud: var(--color-alert);
+  }
+  /* Card with a bone bar on the left (bubble_assistant in the app). */
+  .bubble {
+    border: 1px solid var(--color-line);
+    border-left: 2px solid rgb(232 228 218 / 0.6);
+    border-radius: 3px;
+    background: var(--color-panel);
+  }
+  /* Technical label: monospace, upper case, wide spacing. */
+  .label {
+    @apply font-mono text-[0.6875rem] tracking-[0.18em] text-muted uppercase;
+  }
+  /* Backdrop of the console: a faint dot grid and two soft glows (amber top right, bone bottom left). Behind everything, never over text. */
+  .backdrop-grid {
+    background-image:
+      radial-gradient(60rem 30rem at 100% -5%, rgb(201 166 107 / 0.07), transparent 70%),
+      radial-gradient(50rem 30rem at -5% 105%, rgb(232 228 218 / 0.05), transparent 70%),
+      radial-gradient(rgb(232 228 218 / 0.04) 1px, transparent 1.2px);
+    background-size: auto, auto, 22px 22px;
+    background-attachment: fixed;
+  }
+  /* A short amber mark before a technical label: the same amber tick as the app's activity bar. */
+  .mark::before {
+    content: '';
+    display: inline-block;
+    width: 0.3125rem;
+    height: 0.3125rem;
+    margin-right: 0.5rem;
+    background: var(--color-warn);
+    vertical-align: 0.1em;
+  }
+  .field {
+    @apply w-full rounded-xs border border-line bg-deep px-3 py-2 text-sm text-ink placeholder:text-muted/60 focus:border-accent focus:outline-none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

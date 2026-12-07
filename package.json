@@ -15,18 +15,24 @@
     "google:auth": "node --env-file-if-exists=.env src/cli/google-auth.js",
     "check-model": "node --env-file-if-exists=.env src/cli/check-model.js",
     "triage-now": "node --env-file-if-exists=.env src/cli/triage-now.js",
+    "admin-ui:install": "npm --prefix admin-ui ci",
+    "admin-ui:dev": "npm --prefix admin-ui run dev",
+    "admin-ui:build": "npm --prefix admin-ui run build",
+    "admin-ui:test": "npm --prefix admin-ui exec vitest run",
     "knowledge": "node --env-file-if-exists=.env src/cli/knowledge.js",
     "mock": "node --env-file-if-exists=.env mock/server.js",
     "test": "vitest run",
     "lint": "eslint src test",
     "format:check": "prettier --check src test",
-    "admin": "node src/cli/admin.js"
+    "admin": "node --env-file-if-exists=.env src/cli/admin.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.1.0",
+    "express": "^5.3.0",
     "nodemailer": "^10.6.4",
     "pg": "^8.23.1",
     "qrcode": "^1.5.4",
+    "unpdf": "^2.2.3",
     "ws": "^8.18.0",
     "zod": "^4.0.0"
   },

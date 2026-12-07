@@ -1,4 +1,4 @@
-// Administrator accounts of the console (at most 2). Run it on the server:
+// Administrator accounts of the console (at most 10). Run it on the server:
 //   npm run admin -- create ana@raypa.com   creates one (asks for the password; prints the QR to enrol the authenticator app)
 //   npm run admin -- list                   lists them
 //   npm run admin -- unlock ana@raypa.com   removes a lockout

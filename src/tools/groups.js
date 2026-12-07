@@ -50,6 +50,7 @@ const PRAXON_TOOLS = {
   recordar_nota: 'agentes',
   olvidar_nota: 'agentes',
   mostrar_en_pantalla: 'base',
+  mostrar_bloques: 'base',
   crear_recordatorio: 'base',
   listar_recordatorios: 'base',
   cancelar_recordatorio: 'base',

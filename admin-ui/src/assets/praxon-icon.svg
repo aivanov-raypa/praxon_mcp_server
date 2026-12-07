@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <defs>
+    <linearGradient id="bg" x1="4" y1="2" x2="28" y2="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#6366f1"/>
+      <stop offset="0.55" stop-color="#7c3aed"/>
+      <stop offset="1" stop-color="#c026d3"/>
+    </linearGradient>
+    <linearGradient id="dot" x1="16" y1="19" x2="25" y2="28" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#67e8f9"/>
+      <stop offset="1" stop-color="#f0abfc"/>
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="8" fill="url(#bg)"/>
+  <path d="M2 9a7 7 0 0 1 7-7h14a7 7 0 0 1 7 7v1C20 8 10 12 2 14z" fill="#fff" opacity="0.1"/>
+  <path d="M11 24V7.5h6.4a4.8 4.8 0 0 1 0 9.6H11" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="16.6" cy="20" r="0.9" fill="url(#dot)" opacity="0.55"/>
+  <circle cx="19.2" cy="22.5" r="1.15" fill="url(#dot)" opacity="0.75"/>
+  <circle cx="21.7" cy="25" r="1.45" fill="url(#dot)" opacity="0.9"/>
+  <circle cx="24" cy="27.3" r="1.75" fill="url(#dot)"/>
+</svg>

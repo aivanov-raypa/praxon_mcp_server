@@ -35,6 +35,8 @@ export class AlertService {
   #hits = new Map(); // rule id -> timestamps inside the window
   #last = new Map(); // rule id -> { at, skipped }
   #name;
+  #sink = null;
+  #lastAt = 0;
 
   constructor({ mailer, to, cooldownMinutes = 30, now = Date.now, rules = RULES, name = 'Praxon' } = {}) {
     this.#mailer = mailer;
@@ -49,9 +51,29 @@ export class AlertService {
     return Boolean(this.#mailer && this.#to?.length);
   }
 
-  /** Looks at one audit event. Never throws. */
+  /** How many addresses receive the emails (never the addresses themselves). */
+  get recipients() {
+    return this.#to?.length ?? 0;
+  }
+
+  /** When the last alert was raised since this process started (0 = none): the console's bell uses it to know when to look again. */
+  get lastRaisedAt() {
+    return this.#lastAt;
+  }
+
+  /** The rules in a form the console can show. */
+  get rules() {
+    return this.#rules.map((r) => ({ id: r.id, title: r.title, count: r.count, windowMinutes: r.windowMinutes }));
+  }
+
+  /** Where every raised alert is also recorded (the audit): the console's bell reads it, with or without email configured. */
+  setSink(fn) {
+    this.#sink = typeof fn === 'function' ? fn : null;
+  }
+
+  /** Looks at one audit event. Never throws. Rules are evaluated even without email: the bell in the console still shows them. */
   observe(event) {
-    if (!this.enabled || !event || typeof event.event !== 'string') return;
+    if (!event || typeof event.event !== 'string') return;
     const t = this.#now();
     for (const rule of this.#rules) {
       if (!rule.match(event)) continue;
@@ -71,6 +93,12 @@ export class AlertService {
     const skipped = last?.skipped ?? 0;
     this.#last.set(rule.id, { at: t, skipped: 0 });
     this.#hits.set(rule.id, []);
+    this.#lastAt = t;
+    try {
+      this.#sink?.({ rule: rule.id, title: rule.title, count, windowMinutes: rule.windowMinutes, skipped, emailed: this.enabled, last: pick(event) });
+    } catch (err) {
+      console.error('[avisos] no se pudo registrar el aviso:', err.message);
+    }
     const lines = [
       rule.title,
       '',
@@ -104,7 +132,11 @@ export class AlertService {
 
 /** Wraps an audit: every written event is observed, and a failed write raises its own alert. The audit keeps behaving as before. */
 export function withAlerts(audit, alerts) {
-  if (!alerts?.enabled) return audit;
+  if (!alerts) return audit;
+  // The raised alerts go to the audit as `alert_raised` (written on the unwrapped audit, so they are never evaluated again).
+  alerts.setSink((alert) => {
+    Promise.resolve(audit.record({ event: 'alert_raised', ...alert })).catch((err) => console.error('[avisos] no se pudo registrar el aviso:', err.message));
+  });
   let lastFailure = 0;
   return new Proxy(audit, {
     get(target, prop) {

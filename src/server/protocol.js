@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { editSchema } from '../engine/blocks.js';
 
 /**
  * App -> server messages. See docs/protocol.md.
@@ -22,6 +23,8 @@ export const clientMessage = z.discriminatedUnion('type', [
     sessionId,
     actionId: z.string().min(1).max(100),
     accepted: z.boolean(),
+    /** Changes made to the proposal before confirming it (text of a draft, lines taken out). Only allowed for tools that declare it. */
+    edicion: editSchema.optional(),
   }),
   z.object({
     type: z.literal('cancel'),

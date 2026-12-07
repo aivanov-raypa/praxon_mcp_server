@@ -48,15 +48,34 @@ export class AdminAuth {
   }
 
   /** Creates an administrator (used by the CLI). Returns the TOTP secret and URI to enrol it in the authenticator app. */
-  async createAdmin({ email, password }) {
+  async createAdmin({ email, password, by = null }) {
     const normalized = String(email ?? '').trim().toLowerCase();
     if (!EMAIL.test(normalized)) throw new Error('invalid email');
     if (String(password ?? '').length < MIN_PASSWORD_LENGTH) throw new Error(`the password needs at least ${MIN_PASSWORD_LENGTH} characters`);
     const totp = this.#cfg.secondFactor === 'totp';
     const secret = totp ? generateSecret() : null;
     const id = await this.#store.create({ email: normalized, passwordHash: await hashPassword(password), totpSecretEnc: totp ? encrypt(secret, this.#key, normalized) : null });
-    await this.#audit.record({ event: 'admin_created', admin: normalized });
+    await this.#audit.record({ event: 'admin_created', admin: normalized, ...(by && { by }) });
     return { id, email: normalized, ...(totp && { secret, otpauth: otpauthUri({ email: normalized, secret }) }) };
+  }
+
+  /**
+   * The signed-in administrator changes their own password. The current one is checked first, and a wrong one counts as a failed
+   * attempt (so a stolen session cannot be used to guess it). Other sessions of that administrator are closed.
+   */
+  async changePassword({ email, current, next, keepToken = null }) {
+    const admin = await this.#store.getByEmail(String(email ?? '').trim().toLowerCase());
+    if (!admin) throw new AdminAuthError('La contraseña actual no es correcta.', 400);
+    if (admin.locked_until && new Date(admin.locked_until).getTime() > this.#now()) throw new AdminAuthError('La cuenta está bloqueada unos minutos.', 429);
+    if (!(await verifyPassword(String(current ?? ''), admin.password_hash))) {
+      await this.#store.registerFailure(admin.id, this.#cfg.maxFailures, this.#cfg.lockSeconds, this.#now());
+      await this.#audit.record({ event: 'admin_login_failed', admin: admin.email, reason: 'invalid password (change)' });
+      throw new AdminAuthError('La contraseña actual no es correcta.', 400);
+    }
+    if (String(next ?? '').length < MIN_PASSWORD_LENGTH) throw new AdminAuthError(`La contraseña nueva necesita al menos ${MIN_PASSWORD_LENGTH} caracteres.`, 400);
+    await this.#store.setPassword(admin.email, await hashPassword(next));
+    await this.#store.deleteSessionsExcept(admin.id, keepToken ? sha256(keepToken) : null);
+    await this.#audit.record({ event: 'admin_password_changed', admin: admin.email });
   }
 
   /** Returns { token, csrf, expiresAt, email }. Any failure throws AdminAuthError with the same message. */
@@ -170,6 +189,15 @@ export class AdminAuth {
     }
     await this.#store.touchSession(hash, now);
     return { adminId: s.admin_id, email: s.email, csrf: s.csrf, expiresAt: new Date(s.expires_at).getTime() };
+  }
+
+  /** Is this session still valid? Unlike session() it neither renews nor deletes it: used to keep or close the chat's WebSockets. */
+  async sessionAlive(token) {
+    if (typeof token !== 'string' || token.length < 20 || token.length > 100) return false;
+    const s = await this.#store.getSession(sha256(token));
+    if (!s) return false;
+    const now = this.#now();
+    return new Date(s.expires_at).getTime() > now && now - new Date(s.last_seen).getTime() <= this.#cfg.idleMs;
   }
 
   /** CSRF check for state-changing requests. */

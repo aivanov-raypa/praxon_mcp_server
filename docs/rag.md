@@ -17,6 +17,7 @@ Búsqueda exacta (sin índice aproximado), híbrida: vector + texto completo en 
 
 ## Ciclo de vida
 
+Un documento pasa por `indexing` (mientras se guardan todos sus fragmentos; si el proceso cae, se descarta y se reintenta), `draft`, `approved` y `superseded`, solo hacia delante (un retirado no se reaprueba).
 `ingest` crea el documento en estado `draft` (no se busca). Un administrador lo revisa y lo `approve`; `supersede` lo retira cuando sale una versión nueva. Solo se buscan documentos `approved`. Un mismo contenido no se ingiere dos veces (hash).
 
 ## Puesta en marcha
@@ -35,10 +36,18 @@ npm run knowledge -- approve <id>
 npm run knowledge -- supersede <id>
 ```
 
-Opciones de ámbito: `--subgroup --family --group --series --model`. Los PDF se convierten antes a texto (aún no hay extracción).
+Opciones de ámbito: `--subgroup --family --group --series --model`. PDF con capa de texto, TXT y Markdown (máx. 15 MB; el PDF se lee en un proceso aparte con límite de tiempo (30 s) y de memoria, de uno en uno, para que un PDF malicioso no tumbe el servidor; el formato se decide por el contenido; un PDF escaneado se rechaza, no hay OCR). `approve-drafts --type historico --yes` aprueba en bloque el histórico tras revisar una muestra.
+
+## Consola de administración
+
+Pestaña **Conocimiento** en `/admin`: subir documento (ámbito obligatorio), ver el texto extraído, aprobar y retirar. Todo cambio queda en auditoría (`admin_knowledge_uploaded|approved|superseded`; el terminal registra `knowledge_ingested|approved|approved_batch|superseded`). Nginx admite cuerpos de hasta 21 MB solo en `/admin/api/knowledge/upload`; el resto de rutas sigue en 64 KB.
+
+## Histórico de casos
+
+`src/knowledge/history.js` (`indexCases`) indexa casos cerrados con solución y equipo conocido: anonimiza primero (`anonymize.js`: nombres conocidos por la fuente, emails, enlaces, teléfonos, NIF/NIE/CIF, IBAN, tarjetas, respuestas citadas y firmas), guarda como borrador de tipo `historico` con `source_ref` = id del caso, y al buscar cada fragmento histórico solo se muestra si el agente puede leer ese caso con su propio token (si hay duda, se descarta). La anonimización reduce, no garantiza: por eso el muestreo antes de aprobar. **Falta la fuente**: un lector que obtenga los casos de Salesforce con un usuario de integración (decisión pendiente: credencial de servicio distinta de los tokens por usuario).
 
 ## Límites y pendiente
 
 - El SQL de `store_pg.js` está probado con un doble de `db.query`, no contra pgvector (PGlite no lo incluye): ejecutar `knowledge check` en el servidor antes de ingerir.
 - Los nombres de campo de `Asset`/`Product2` en `getCaseEquipment` salen del Apex del repositorio de Salesforce y deben confirmarse en la org.
-- Fases siguientes: consola de administración, extracción de PDF, historial (casos, correos, WO, SA, informes) con anonimización y nueva comprobación de permisos con el token del agente, y recambios vía MyRAYPA/SAP.
+- Fases siguientes: lector de Salesforce para el histórico (casos, correos, WO, SA, informes) con usuario de integración, y recambios vía MyRAYPA/SAP.

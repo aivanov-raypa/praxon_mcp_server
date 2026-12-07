@@ -29,8 +29,11 @@ conversación, pero **una acción pendiente de confirmar nunca sobrevive a un co
 { "type": "assistant_audio", "text": "Hay tres tickets urgentes.", "format": "mp3", "data": "<base64>" }
 { "type": "assistant_done" }
 { "type": "confirm_request", "actionId": "a91", "summary": "Voy a cambiar el ticket 214, ...: prioridad de alta a urgente", "items": ["Cambiar el ticket 214: ..."], "audio": { "format": "mp3", "data": "<base64>" } }
-{ "type": "error", "message": "..." }
+{ "type": "blocks", "blocks": [{ "tipo": "cita", "n": 1, "titulo": "Manual SW9000", "version": "1.0", "fragmento": "...", "enlace": "https://..." }] }
+{ "type": "error", "message": "...", "code": "edicion_rechazada" }
 ```
+
+`blocks` llega al final de la respuesta, antes de `assistant_done` (o de `confirm_request`). Tipos: `cita`, `tabla`, `borrador`, `informe`, `registro`; los enlaces son siempre `https`; un tipo desconocido se ignora. `confirm_request` puede llevar `block` (lo que se va a hacer) y `editable: true`; entonces `confirm` admite `edicion` (`para`, `asunto`, `cuerpo`, `quitar`). Si la edición no vale, el servidor responde `error` con `code: "edicion_rechazada"` y la propuesta sigue pendiente.
 
 - `assistant_chunk`: una o varias frases completas, ya sin markdown, listas para leer en voz alta.
 - `assistant_audio`: la misma frase que un `assistant_chunk`, pero ya sintetizada (ElevenLabs). Llega en orden, y la app

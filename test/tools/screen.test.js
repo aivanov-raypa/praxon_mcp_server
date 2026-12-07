@@ -29,3 +29,15 @@ describe('mostrar_en_pantalla', () => {
     expect(tool.input.safeParse({ titulo: 't', filas: [{ etiqueta: 'x', estado: 'rojo' }] }).success).toBe(false);
   });
 });
+
+describe('mostrar_bloques', () => {
+  const bloques = screenTools().find((t) => t.name === 'praxon_mostrar_bloques');
+  it('is read-only and hands the blocks to the orchestrator (it sends nothing by itself)', async () => {
+    expect(bloques.risk).toBe('read');
+    const args = bloques.input.parse({ bloques: [{ tipo: 'tabla', titulo: 'T', columnas: ['A'], filas: [['1']] }] });
+    expect(await bloques.execute(args)).toEqual({ _bloques: args.bloques });
+  });
+  it('the model cannot make up a citation', () => {
+    expect(bloques.input.safeParse({ bloques: [{ tipo: 'cita', titulo: 'Manual', fragmento: 'inventado' }] }).success).toBe(false);
+  });
+});

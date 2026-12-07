@@ -1,4 +1,7 @@
-import { Readable } from 'node:stream';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createServer as createHttpServer } from 'node:http';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createAdmin } from '../../src/admin/index.js';
@@ -24,7 +27,12 @@ const routes = [
 beforeAll(async () => {
   db = new PGlite();
   await migrate(db);
-  admin = createAdmin({ config, db, audit: { record: async () => {} }, routes });
+  const uiDir = `${mkdtempSync(join(tmpdir(), 'praxon-ui-'))}/`;
+  mkdirSync(`${uiDir}assets`);
+  writeFileSync(`${uiDir}index.html`, '<!doctype html><title>Praxon</title><div id="root"></div>');
+  writeFileSync(`${uiDir}assets/app-abc123.js`, 'export {};');
+  writeFileSync(`${uiDir}secret.txt`, 'no');
+  admin = createAdmin({ config, db, audit: { record: async () => {} }, routes, uiDir });
   secret = (await admin.auth.createAdmin({ email: 'ana@raypa.com', password: PASSWORD })).secret;
   server = createServer({ config: { PORT: 0, ASSISTANT_NAME: 'Praxon' }, orchestrator: {}, audit: { record: async () => {} }, admin: admin.router });
   await new Promise((r) => server.http.listen(0, '127.0.0.1', r));
@@ -51,9 +59,20 @@ describe('admin router', () => {
     expect(res.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(await res.text()).toContain('Praxon');
-    expect((await fetch(`${base}/admin/app.js`)).headers.get('content-type')).toContain('javascript');
+    const asset = await fetch(`${base}/admin/assets/app-abc123.js`);
+    expect(asset.status).toBe(200);
+    expect(asset.headers.get('content-type')).toContain('javascript');
+    expect(asset.headers.get('cache-control')).toContain('immutable');
+    expect(asset.headers.get('content-security-policy')).toContain("font-src 'self'");
+  });
+  it('serves the single page for client-side routes, but never other files', async () => {
+    for (const p of ['/admin/', '/admin/audit', '/admin/knowledge']) expect(await (await fetch(`${base}${p}`)).text()).toContain('Praxon');
+    for (const p of ['/admin/secret.txt', '/admin/package.json', '/admin/assets/missing.js', '/admin/assets/../secret.txt', '/admin/%2e%2e/package.json']) expect((await fetch(`${base}${p}`)).status).toBe(404);
   });
 
+  it('answers bad URLs with 400/404, never a 500', async () => {
+    for (const p of ['/admin/assets/%2e%2e/.env', '/admin/assets/..%2findex.html', '/admin/assets/a%00.js', '/admin/assets/%E0%A4%A', '/admin/x%E0%A4%A', '/admin/assets']) expect([400, 404]).toContain((await fetch(`${base}${p}`)).status);
+  });
   it('requires a session for the API and for unknown routes', async () => {
     expect((await fetch(`${base}/admin/api/me`)).status).toBe(401);
     expect((await fetch(`${base}/admin?x=1`)).status).toBe(200);
@@ -111,12 +130,13 @@ describe('admin router', () => {
     const fake = { login: async ({ ip }) => (calls.push(ip), { token: 'x'.repeat(30), csrf: 'c', expiresAt: Date.now() + 60_000, email: 'a@b.c' }) };
     const { createAdminRouter } = await import('../../src/admin/router.js');
     const handle = createAdminRouter({ auth: fake, trustProxy: 1 });
-    const req = (xff) => {
-      const r = Object.assign(Readable.from([Buffer.from('{}')]), { method: 'POST', url: '/admin/api/login', headers: { 'content-type': 'application/json', 'x-forwarded-for': xff }, socket: { remoteAddress: '10.0.0.1' } });
-      return r;
-    };
-    const res = () => ({ writeHead() { return this; }, end() {}, headersSent: false });
-    await handle(req('6.6.6.6, 203.0.113.9'), res());
+    const http = createHttpServer((req, res) => handle(req, res));
+    await new Promise((r) => http.listen(0, '127.0.0.1', r));
+    try {
+      await fetch(`http://127.0.0.1:${http.address().port}/admin/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '6.6.6.6, 203.0.113.9' }, body: '{}' });
+    } finally {
+      await new Promise((r) => http.close(r));
+    }
     expect(calls).toEqual(['203.0.113.9']);
   });
 

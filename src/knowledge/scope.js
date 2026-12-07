@@ -6,6 +6,10 @@
  */
 export const SCOPE_FIELDS = ['subgroup', 'family', 'group', 'series', 'model'];
 
+/** Ranking: reciprocal rank fusion of the vector order and the text order, plus a small boost for the more specific document. */
+export const RRF_K = 60;
+export const SPECIFICITY_WEIGHT = 0.003;
+
 const clean = (v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 80) : null);
 
 export function normalizeScope(input) {

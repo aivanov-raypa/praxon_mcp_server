@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { applies, levelName, specificity } from './scope.js';
+import { RRF_K, SPECIFICITY_WEIGHT, applies, levelName, specificity } from './scope.js';
 
 const words = (t) => new Set(String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').match(/[a-z0-9]+/g) ?? []);
 const cosine = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
 
 /**
- * In-memory knowledge store: same contract and same ranking as the PostgreSQL one (store_pg.js). Used in tests and development.
+ * In-memory knowledge store: same contract and an equivalent (not identical: no stemming or stopwords) ranking as the PostgreSQL one (store_pg.js). Used in tests and development.
  * Ranking: reciprocal rank fusion of the vector order and the text order, plus a small boost for the more specific document.
  */
 export class MemoryKnowledgeStore {
@@ -25,10 +25,22 @@ export class MemoryKnowledgeStore {
 
   async setStatus(id, status, by) {
     const d = this.#docs.get(id);
-    if (!d) return false;
+    if (!d || !(status === 'approved' ? d.status === 'draft' : d.status !== 'superseded')) return false; // draft -> approved -> superseded, never back
     d.status = status;
     d.approvedBy = by;
     return true;
+  }
+
+  /** First passages of a document, for the administrator's review before approving it. */
+  async preview(id, count = 3) {
+    if (!this.#docs.has(id)) return null;
+    return this.#chunks.filter((c) => c.documentId === id).slice(0, count).map((c) => c.content);
+  }
+
+  async approveDrafts(docType, by) {
+    const drafts = [...this.#docs.values()].filter((d) => d.status === 'draft' && d.docType === docType);
+    for (const d of drafts) Object.assign(d, { status: 'approved', approvedBy: by });
+    return drafts.length;
   }
 
   async list() {
@@ -49,8 +61,8 @@ export class MemoryKnowledgeStore {
         const d = this.#docs.get(c.documentId);
         const rv = byVector.indexOf(c) + 1;
         const rt = byText.indexOf(c) + 1;
-        const score = 1 / (60 + rv) + (rt ? 1 / (60 + rt) : 0) + 0.003 * specificity(d.scope);
-        return { score, content: c.content, chunkIndex: c.index, documentId: d.id, title: d.title, docType: d.docType, version: d.version, language: d.language, sourceUrl: d.sourceUrl, level: levelName(d.scope), scope: d.scope };
+        const score = 1 / (RRF_K + rv) + (rt ? 1 / (RRF_K + rt) : 0) + SPECIFICITY_WEIGHT * specificity(d.scope);
+        return { score, content: c.content, chunkIndex: c.index, documentId: d.id, title: d.title, docType: d.docType, version: d.version, language: d.language, sourceUrl: d.sourceUrl, sourceRef: d.sourceRef ?? null, level: levelName(d.scope), scope: d.scope };
       })
       .sort((a, b) => b.score - a.score)
       .slice(0, limit);

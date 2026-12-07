@@ -1,5 +1,8 @@
 import { z } from 'zod';
-import { LOGIN_HOST, safeOrigin } from './lib/salesforce.js';
+import { LOGIN_HOST, SF_ID, safeOrigin } from './lib/salesforce.js';
+import { SANDBOX_URL } from './connectors/salesforce/dev_token.js';
+
+const DEV_ENVS = ['development', 'test'];
 
 // Small building blocks used by the schema below.
 const bool = (def) => z.enum(['true', 'false']).default(def).transform((v) => v === 'true');
@@ -65,6 +68,13 @@ const schema = z
       .string()
       .default('')
       .transform(csvLower),
+    // Tool groups the console's chat gives to administrators (comma-separated; see tools/groups.js). sf-* groups only make sense with Salesforce data.
+    ADMIN_CHAT_GROUPS: z
+      .string()
+      .default('base,tickets,agentes')
+      .transform(csv)
+      .refine((l) => l.every((g) => ['base', 'tickets', 'agentes', 'google', 'okr-consulta', 'okr-escritura', 'sf-read', 'sf-write', 'sf-supervisor'].includes(g)), 'grupo no válido'),
+    ADMIN_MAX_CONNECTIONS: z.coerce.number().int().positive().max(20).default(5),
     // Failed connection attempts per IP before temporarily blocking it.
     AUTH_FAIL_MAX: z.coerce.number().int().positive().default(20),
     AUTH_FAIL_WINDOW_MINUTES: z.coerce.number().positive().default(10),
@@ -206,7 +216,11 @@ const schema = z
     // Origins allowed to open the connection (Origin header), comma-separated: e.g. https://miempresa.lightning.force.com
     SF_ALLOWED_ORIGINS: z.string().default('').transform(csvLower),
     // Salesforce data for the tools: 'off' (no tools) or 'fake' (sample data, never in production). The real client comes later.
-    SALESFORCE_MODE: z.enum(['off', 'fake', 'http']).default('off'),
+    SALESFORCE_MODE: z.enum(['off', 'fake', 'http', 'dev']).default('off'),
+    // SALESFORCE_MODE=dev (development only): a fixed sandbox token and the Salesforce user it acts as. See docs/salesforce-oauth.md.
+    SF_DEV_ACCESS_TOKEN: blank(z.string().optional()),
+    SF_DEV_INSTANCE_URL: blank(z.string().optional()),
+    SF_DEV_USER_ID: blank(z.string().optional()),
     // Real Salesforce (SALESFORCE_MODE=http): OAuth per user. The connected app, its callback, and a key (64 hex) used only to encrypt the refresh tokens.
     SF_OAUTH_CLIENT_ID: z.string().optional(),
     SF_OAUTH_CLIENT_SECRET: z.string().optional(),
@@ -255,6 +269,16 @@ const schema = z
       'SALESFORCE_MODE',
       'fake solo se admite con NODE_ENV=development o test (son datos de ejemplo)',
     );
+    need(
+      !(c.SALESFORCE_MODE === 'dev' && !DEV_ENVS.includes(String(c.NODE_ENV ?? '').trim().toLowerCase())),
+      'SALESFORCE_MODE',
+      'dev solo se admite con NODE_ENV=development o test (usa un token fijo de sandbox)',
+    );
+    if (c.SALESFORCE_MODE === 'dev') {
+      for (const k of ['SF_DEV_ACCESS_TOKEN', 'SF_DEV_INSTANCE_URL', 'SF_DEV_USER_ID']) need(c[k], k, 'obligatoria con SALESFORCE_MODE=dev');
+      need(!c.SF_DEV_INSTANCE_URL || SANDBOX_URL.test(c.SF_DEV_INSTANCE_URL), 'SF_DEV_INSTANCE_URL', 'debe ser una sandbox: https://<nombre>.sandbox.my.salesforce.com');
+      need(!c.SF_DEV_USER_ID || SF_ID.test(c.SF_DEV_USER_ID), 'SF_DEV_USER_ID', 'debe ser un Id de usuario de Salesforce (005...)');
+    }
     if (c.RAG_ENABLED) {
       need(c.DATABASE_URL, 'DATABASE_URL', 'obligatoria con RAG_ENABLED=true (la base de conocimiento vive en PostgreSQL)');
       if (c.EMBEDDINGS_PROVIDER === 'openai') need(c.OPENAI_API_KEY, 'OPENAI_API_KEY', 'obligatoria con EMBEDDINGS_PROVIDER=openai');

@@ -1,6 +1,5 @@
 node_modules/
 .env
-.env.migrate
 logs/
 *.log
 .idea/
@@ -10,3 +9,5 @@ coverage/
 .sf/
 data/
 .deploy.lock
+admin-ui/node_modules/
+admin-ui/dist/

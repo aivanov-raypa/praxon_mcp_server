@@ -243,11 +243,12 @@ describe('HttpSalesforce', () => {
     const { c } = client([new Error('ECONNRESET')]);
     await expect(c.query(ACTOR, 'x')).rejects.toMatchObject({ status: 503 });
   });
-  it('the data methods say they are not configured yet (501) instead of inventing data', async () => {
-    const { c } = client([]);
-    for (const m of ['getCaseContext', 'getCaseEmails', 'getStageAssistant', 'getStageHistory', 'getAssetHistory', 'searchCases', 'listMyQueue', 'findContactsAndAssets']) {
-      expect(() => c[m](ACTOR, {})).toThrow(/todavía no está configurada/);
+  it('data methods reject an invalid id before sending anything to Salesforce', async () => {
+    const { c, seen } = client([]);
+    for (const m of ['getCaseContext', 'getCaseEmails', 'getStageAssistant', 'getStageHistory']) {
+      await expect(c[m](ACTOR, { caseId: 'nope' })).rejects.toMatchObject({ status: 400 });
     }
+    expect(seen).toHaveLength(0);
   });
 });
 

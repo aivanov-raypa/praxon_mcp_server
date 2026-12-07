@@ -45,6 +45,17 @@ describe('config: PostgreSQL and Salesforce ticket', () => {
 
 describe('config: Salesforce data', () => {
   const base = { PRAXON_TOKEN: 'token-de-pruebas-1234' };
+  it('dev mode: only in development, only a sandbox, with the token and the user', () => {
+    const dev = { ...base, SALESFORCE_MODE: 'dev', NODE_ENV: 'development', SF_DEV_ACCESS_TOKEN: 'tok', SF_DEV_INSTANCE_URL: 'https://raypa--dev4.sandbox.my.salesforce.com', SF_DEV_USER_ID: '005xx0000000001AAA' };
+    expect(loadConfig(dev).SALESFORCE_MODE).toBe('dev');
+    for (const env of [undefined, 'production', 'staging', '']) expect(() => loadConfig({ ...dev, NODE_ENV: env })).toThrow(/NODE_ENV/);
+    for (const k of ['SF_DEV_ACCESS_TOKEN', 'SF_DEV_INSTANCE_URL', 'SF_DEV_USER_ID']) expect(() => loadConfig({ ...dev, [k]: '' })).toThrow(new RegExp(k));
+    // never a production org, nor a look-alike host
+    for (const url of ['https://raypa.my.salesforce.com', 'https://raypa.sandbox.my.salesforce.com.evil.example', 'http://raypa--dev4.sandbox.my.salesforce.com', 'https://login.salesforce.com']) {
+      expect(() => loadConfig({ ...dev, SF_DEV_INSTANCE_URL: url })).toThrow(/sandbox/);
+    }
+    expect(() => loadConfig({ ...dev, SF_DEV_USER_ID: 'admin' })).toThrow(/SF_DEV_USER_ID/);
+  });
   it('is off by default, allows fake data in development and refuses it in production', () => {
     expect(loadConfig(base).SALESFORCE_MODE).toBe('off');
     expect(loadConfig(base).CONVERSATION_RETENTION_DAYS).toBe(15);

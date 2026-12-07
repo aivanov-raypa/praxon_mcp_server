@@ -141,6 +141,12 @@ export class FakeSalesforce {
     return { stages: h.map((s, i) => ({ stage: s.stage, enteredAt: day(s.enteredAt), leftAt: h[i + 1] ? day(h[i + 1].enteredAt) : null, days: Math.max(0, Math.floor(((h[i + 1] ? Date.parse(h[i + 1].enteredAt) : c.status === 'Cerrado' ? Date.parse(s.enteredAt) : this.#now()) - Date.parse(s.enteredAt)) / 86_400_000)), changedByUserId: s.byUserId })) };
   }
 
+  /** Whether this user can see the case (the fake has no sharing model: any existing case is visible). */
+  async canReadCase(actor, { caseId }) {
+    this.#check(actor);
+    return CASES.some((x) => sameId(x.id, caseId));
+  }
+
   /** Scope of the case's equipment (Asset -> Product2). Sample values, like the rest of the data. */
   async getCaseEquipment(actor, { caseId }) {
     this.#check(actor);

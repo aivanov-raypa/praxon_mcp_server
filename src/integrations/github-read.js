@@ -46,6 +46,12 @@ export class HttpGithubReader {
     this.#fetch = fetchImpl;
   }
 
+  /** Cheap reachability check: GET /rate_limit does not count against the quota. */
+  async ping() {
+    await this.#get('/rate_limit');
+    return true;
+  }
+
   async #get(path, query = {}, accept = 'application/vnd.github+json') {
     const url = new URL(`${API}${path}`);
     for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v));

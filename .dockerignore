@@ -11,3 +11,6 @@ scripts
 .sf
 *.md
 coverage
+admin-ui/node_modules
+admin-ui/dist
+admin-ui/test

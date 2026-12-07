@@ -78,6 +78,30 @@ describe('KnowledgeService', () => {
     const r = await k.search({ query: 'error E42', equipment: SW9000 });
     expect(r.map((x) => [x.title, x.level])).toEqual([['Manual del modelo', 'model'], ['Guía de familia', 'family']]);
   });
+  it('only moves forward: draft -> approved -> superseded, never back', async () => {
+    const k = make();
+    const { id } = await k.ingest(doc());
+    expect(await k.supersede(id)).toBe(true); // a draft can be discarded
+    expect(await k.approve(id, 'admin')).toBe(false); // a retired document is not resurrected
+    const { id: id2 } = await k.ingest(doc({ title: 'Otro', text: 'Otro texto distinto del manual, también largo.' }));
+    expect(await k.approve(id2, 'admin')).toBe(true);
+    expect(await k.approve(id2, 'otro')).toBe(false); // approving twice does not overwrite who approved
+  });
+  it('rejects a bad document type or language', async () => {
+    const k = make();
+    await expect(k.ingest(doc({ docType: 'x' }))).rejects.toThrow(/Tipo/);
+    await expect(k.ingest(doc({ language: 'español' }))).rejects.toThrow(/Idioma/);
+  });
+  it('a concurrent upload of the same content (unique violation) is a duplicate, not an error', async () => {
+    const store = new MemoryKnowledgeStore();
+    const real = store.addDocument.bind(store);
+    let first = true;
+    store.addDocument = async (...args) => { const id = await real(...args); if (first) { first = false; return id; } throw Object.assign(new Error('dup'), { code: '23505' }); };
+    const k = new KnowledgeService({ store, embedder: new FakeEmbedder({ dimensions: 128 }) });
+    const a = await k.ingest(doc());
+    store.findByHash = async () => a.id;
+    expect(await k.ingest(doc({ title: 'Mismo contenido', text: 'Otro cuerpo para forzar otro hash distinto del anterior.' }))).toMatchObject({ duplicate: true, id: a.id });
+  });
   it('detects the same document ingested twice, and refuses to search without equipment', async () => {
     const k = make();
     const first = await k.ingest(doc());
