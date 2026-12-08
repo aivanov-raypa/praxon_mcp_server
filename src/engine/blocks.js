@@ -42,19 +42,22 @@ const borrador = z.object({
   tipo: z.literal('borrador'),
   canal: z.literal('email'),
   para: z.array(addr).max(10),
+  /** Copy recipients (optional): the person confirming must see everyone who will receive the email. */
+  cc: z.array(addr).max(10).optional(),
   asunto: text(200),
   cuerpo: text(6000).min(1),
 });
 
 const informe = z.object({ tipo: z.literal('informe'), titulo: text(120).min(1), resumen: text(400), enlace: link.optional() });
 
-const registro = z.object({ tipo: z.literal('registro'), objeto: text(40).min(1), titulo: text(120).min(1), enlace: link.optional() });
+// `ancla`: text of the answer the app turns into the link (e.g. the case number); if the answer does not contain it, the app shows the record as a card.
+const registro = z.object({ tipo: z.literal('registro'), objeto: text(40).min(1), titulo: text(120).min(1), enlace: link.optional(), ancla: text(60).min(2).optional() });
 
 export const BLOCK_TYPES = ['cita', 'tabla', 'borrador', 'informe', 'registro'];
 export const blockSchema = z.discriminatedUnion('tipo', [cita, tabla, borrador, informe, registro]);
 /** What the model may compose itself. Citations are not in the list: they only come from a search, never from the model's pen. */
 /** Links are not in them either (`enlace` is dropped): a link the model writes could be planted by a customer's email, so only tools put links in. */
-export const modelBlockSchema = z.discriminatedUnion('tipo', [tabla, borrador, informe.omit({ enlace: true }), registro.omit({ enlace: true })]);
+export const modelBlockSchema = z.discriminatedUnion('tipo', [tabla, borrador, informe.omit({ enlace: true }), registro.omit({ enlace: true, ancla: true })]);
 
 /** Valid blocks (at most `max`) and how many were rejected. Never throws: a bad block must not break the answer. */
 export function parseBlocks(list, max = 8) {
@@ -76,6 +79,7 @@ export function parseBlocks(list, max = 8) {
 export const editSchema = z
   .object({
     para: z.array(addr).max(10).optional(),
+    cc: z.array(addr).max(10).optional(),
     asunto: text(200).optional(),
     cuerpo: text(6000).min(1).optional(),
     quitar: z.array(z.number().int().min(0).max(49)).max(50).optional(),

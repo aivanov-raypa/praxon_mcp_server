@@ -34,6 +34,8 @@ const schema = z
     MYRAYPA_MODE: z.enum(['fake', 'http']).default('fake'),
     MYRAYPA_API_URL: z.string().url().optional(),
     MYRAYPA_API_TOKEN: z.string().optional(),
+    // Browser address of a MyRAYPA ticket, with {id} where the ticket id goes (e.g. https://myraypa.example.com/tickets/{id}). Without it Praxon does not offer ticket links.
+    MYRAYPA_TICKET_URL: blank(z.string().url().refine((v) => v.startsWith('https://') && v.includes('{id}'), 'debe ser https y contener {id}').optional()),
 
     GITHUB_MODE: z.enum(['fake', 'http']).default('fake'),
     // Google Calendar and Mail (read-only, a single user). off = disabled. See docs/google.md.
@@ -200,6 +202,7 @@ const schema = z
     SF_TICKET_FAIL_MAX: z.coerce.number().int().positive().default(300),
     SF_MAX_MESSAGES_PER_10S: z.coerce.number().int().positive().default(30),
     SF_MAX_SESSIONS_PER_USER: z.coerce.number().int().positive().default(20),
+    SF_NEXT_STEP_PER_MINUTE: z.coerce.number().int().positive().default(12),
     // Email alerts (needs the EMAIL_* variables): comma-separated recipients. Empty = no alerts.
     ALERT_EMAIL_TO: z.string().default('').transform(csv),
     // Minutes a rule stays quiet after alerting (it says how many it skipped)

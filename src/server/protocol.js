@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { editSchema } from '../engine/blocks.js';
+import { SF_ID } from '../lib/salesforce.js';
 
 /**
  * App -> server messages. See docs/protocol.md.
@@ -65,6 +66,8 @@ export const clientMessage = z.discriminatedUnion('type', [
     id: z.string().min(1).max(100),
     valor: z.string().max(80).optional(),
   }),
+  // Salesforce only: "next step" panel of a case. Executed WITHOUT the model (direct read tool call as the session's user).
+  z.object({ type: z.literal('siguiente_paso_request'), caseId: z.string().regex(SF_ID), requestId: z.string().max(64).optional() }),
   // Usage panel (read-only). refresh=true ignores the cache.
   z.object({ type: z.literal('usage_get'), refresh: z.boolean().optional() }),
   // Development agents. Merging exists only here (never as a model tool): it is tied to the reviewed SHA

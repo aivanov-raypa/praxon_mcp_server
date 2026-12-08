@@ -117,4 +117,15 @@ describe('saved conversations of the console chat', () => {
       ]),
     ).toEqual([{ role: 'user', text: 'hola' }, { role: 'assistant', text: 'voy' }, { role: 'assistant', text: 'listo' }]);
   });
+
+  it('brings back the record links a tool result kept, only for anchors the answer contains and only https', () => {
+    const result = (links) => ({ role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content: JSON.stringify({ listo: true, bloques_mostrados: 1, enlaces_guardados: links }) }] });
+    const msgs = toMessages([
+      { role: 'user', content: 'dame el enlace' },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 't', name: 'salesforce_open_record', input: {} }] },
+      result([{ texto: '00036958', titulo: 'Caso 00036958', url: 'https://x.my.salesforce.com/lightning/r/Case/500AAA/view' }, { texto: '999', url: 'https://x.my.salesforce.com/a' }, { texto: '00036958', url: 'javascript:alert(1)' }]),
+      { role: 'assistant', content: [{ type: 'text', text: 'El caso 00036958 está abierto' }] },
+    ]);
+    expect(msgs[1]).toEqual({ role: 'assistant', text: 'El caso 00036958 está abierto', links: [{ texto: '00036958', url: 'https://x.my.salesforce.com/lightning/r/Case/500AAA/view', titulo: 'Caso 00036958' }] });
+  });
 });

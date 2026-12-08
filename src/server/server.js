@@ -11,7 +11,8 @@ import { HttpError, readJsonBody, sendJson } from '../http/helpers.js';
 import { MessageThrottle } from './throttle.js';
 import { clientIp } from './client-ip.js';
 import { isSalesforceIdentity, ownerKey, runAsUser } from '../engine/identity.js';
-import { hasGroup } from '../tools/groups.js';
+import { canUse, hasGroup } from '../tools/groups.js';
+import { auditArgs, auditError, toolErrorMessage } from '../audit/args.js';
 import { TicketError, ticketFromProtocols } from '../auth/ticket.js';
 import { isAdminTicket } from '../admin/ws-tickets.js';
 
@@ -37,6 +38,7 @@ export function createServer({
   agents = null,
   usage = null,
   panels = null,
+  registry = null,
   sessions = new SessionStore(),
   myraypa = null,
   auth = new DeviceAuth({ config, myraypa }),
@@ -273,6 +275,35 @@ export function createServer({
     }
   }
 
+  // "Siguiente paso" (Salesforce LWC panel): a direct call of the read tool, with no model. Own per-user limit (not per connection).
+  const nextStepWindows = new Map();
+  const NEXT_STEP_TOOL = 'salesforce_get_next_steps';
+  async function handleNextStep(msg, emit, identity) {
+    const fail = (code, message) => emit({ type: 'siguiente_paso_error', caseId: msg.caseId, ...(msg.requestId && { requestId: msg.requestId }), code, message });
+    for (const [k, w] of nextStepWindows) if (w.idle()) nextStepWindows.delete(k);
+    let win = nextStepWindows.get(identity.key);
+    if (!win) nextStepWindows.set(identity.key, (win = new SlidingWindow({ max: config.SF_NEXT_STEP_PER_MINUTE ?? 12, windowMs: 60_000 })));
+    if (!win.take()) return fail('rate_limited', 'Demasiadas peticiones seguidas. Espera un momento.');
+    const tool = registry?.get(NEXT_STEP_TOOL);
+    if (!tool || registry.isDisabled(tool.name)) return fail('unavailable', 'Los siguientes pasos no están disponibles ahora mismo.');
+    if (!canUse(identity.groups, tool)) {
+      log({ event: 'approval_denied', type: msg.type, org: identity.org, user: identity.user, tool: tool.name });
+      return fail('forbidden', 'Tu usuario no tiene acceso a esta función.');
+    }
+    const args = { caseId: msg.caseId };
+    const base = { sessionId: 'direct', org: identity.org, user: identity.user, tool: tool.name, risk: 'read', args: auditArgs(tool, args), via: 'siguiente_paso' };
+    const started = Date.now();
+    try {
+      const out = await runAsUser(identity.email, () => tool.execute(tool.input.parse(args), { session: { id: 'direct', org: identity.org, user: identity.user, groups: identity.groups }, user: identity.user }), { org: identity.org ?? null });
+      log({ event: 'tool_call', ...base, ok: true, durationMs: Date.now() - started, result: `[omitido: texto de Salesforce] ${out.actions?.length ?? 0} acciones` });
+      emit({ type: 'siguiente_paso', ...(msg.requestId && { requestId: msg.requestId }), ...out });
+    } catch (err) {
+      log({ event: 'tool_call', ...base, ok: false, durationMs: Date.now() - started, error: auditError(tool, err) });
+      const code = err?.status === 404 ? 'not_found' : err?.status === 403 ? 'forbidden' : 'error';
+      fail(code, toolErrorMessage(tool, err));
+    }
+  }
+
   async function handleAgents(msg, emit, identity) {
     if (!hasGroup(identity, 'agentes')) {
       log({ event: 'agents_denied', type: msg.type, user: identity.user, deviceId: identity.deviceId });
@@ -421,7 +452,7 @@ export function createServer({
       }
       // From the web there is only text conversation: no panels, agents, automatic review, usage, dictation or voice.
       if (RESTRICTED_KINDS.has(identity.kind)) {
-        if (!WEB_MESSAGES.has(msg.type)) {
+        if (!WEB_MESSAGES.has(msg.type) && !(msg.type === 'siguiente_paso_request' && isSalesforceIdentity(identity))) {
           emit({ type: 'error', message: 'Esa función no está disponible desde la web.' });
           return;
         }
@@ -477,6 +508,17 @@ export function createServer({
           console.error('[panel]', err);
           if (msg.type === 'panel_get') emit({ type: 'panel_error', panel: msg.panel, message: 'No he podido cargar este panel. Mira la consola del servidor.' });
           else emit({ type: 'error', message: 'No he podido abrir ese panel.' });
+        });
+        return;
+      }
+      if (msg.type === 'siguiente_paso_request') {
+        if (!isSalesforceIdentity(identity)) {
+          emit({ type: 'error', message: 'Esa función solo está disponible desde Salesforce.' });
+          return;
+        }
+        handleNextStep(msg, emit, identity).catch((err) => {
+          console.error('[siguiente_paso]', err.message);
+          emit({ type: 'siguiente_paso_error', caseId: msg.caseId, ...(msg.requestId && { requestId: msg.requestId }), code: 'error', message: 'No he podido calcular los siguientes pasos.' });
         });
         return;
       }

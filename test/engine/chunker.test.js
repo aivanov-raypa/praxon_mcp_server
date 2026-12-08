@@ -32,4 +32,14 @@ describe('SentenceChunker', () => {
   it('strips markdown', () => {
     expect(cleanForSpeech('**Hola** `mundo`\n- uno\n- dos')).toBe('Hola mundo uno dos');
   });
+
+  it('also hands over each sentence as it was written, so the screen can keep lists and bold text', () => {
+    const got = [];
+    const c = new SentenceChunker((clean, raw) => got.push({ clean, raw }), { minLength: 5 });
+    c.push('Haz esto:\n1. **Primero** abre el caso.\n2. Luego ci');
+    c.push('érralo.');
+    c.flush();
+    expect(got.map((g) => g.raw).join('')).toBe('Haz esto:\n1. **Primero** abre el caso.\n2. Luego cierralo.'.replace('cierralo', 'ciérralo'));
+    expect(got.every((g) => !/[*]/.test(g.clean))).toBe(true);
+  });
 });

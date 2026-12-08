@@ -4,7 +4,7 @@ import { useChatContext } from '../chat-context.jsx';
 import { duration } from '../format.js';
 import { useStatus } from '../status.jsx';
 import { Sphere, Wave } from '../aura.jsx';
-import { Blocks, ProposalEditor } from '../Blocks.jsx';
+import { Blocks, LinkedText, ProposalEditor, RichText } from '../Blocks.jsx';
 
 const SUGGESTIONS = ['¿Qué tengo pendiente hoy?', '¿Qué tickets tengo abiertos?', '¿En qué estado están los agentes?'];
 const STATUS = { offline: 'Sin conexión', idle: 'En reposo', wake: 'Te escucho', listening: 'Escuchando', thinking: 'Pensando', speaking: 'Respondiendo', paused: 'Esperando tu confirmación', alert: 'Algo ha fallado' };
@@ -164,30 +164,29 @@ export default function Chat() {
                   <p className="max-w-[85%] rounded-2xl rounded-br-md bg-raised px-3.5 py-1.5 text-sm leading-snug whitespace-pre-wrap">{m.text}</p>
                 </div>
               ) : (
-                <p key={m.id} className={`animate-rise max-w-[85%] rounded-r-xl border-l-2 py-1.5 pr-3.5 pl-3 text-sm leading-snug whitespace-pre-wrap ${m.role === 'error' ? 'border-alert bg-alert/10 text-alert' : 'border-warn/80 bg-gradient-to-r from-warn/20 to-ink/[0.07]'}`}>
-                  {m.text}
+                <p key={m.id} className={`animate-rise max-w-[85%] rounded-r-xl border-l-2 py-1.5 pr-3.5 pl-3 text-sm leading-snug ${m.role === 'error' ? 'border-alert bg-alert/10 text-alert' : 'border-warn/80 bg-gradient-to-r from-warn/20 to-ink/[0.07]'}`}>
+                  {m.role === 'assistant' ? <RichText text={m.text} links={chat.links} /> : <LinkedText text={m.text} links={m.links} />}
                 </p>
               ),
             )}
             {chat.pending && (
-              <div className={`hud hud-warn animate-rise p-3 ${chat.pending.block ? 'max-w-xl' : 'max-w-md'}`} role="alertdialog" aria-label="Confirmación pendiente">
-                <p className="label mb-2 !text-warn">Necesita tu confirmación</p>
-                <p className="mb-2 text-sm">{chat.pending.summary}</p>
+              <div className={`animate-rise rounded-r-xl border-l-2 border-warn bg-gradient-to-r from-warn/20 to-ink/[0.07] py-1.5 pr-3.5 pl-3 text-sm leading-snug ${chat.pending.block ? 'max-w-xl' : 'max-w-[85%]'}`} role="alertdialog" aria-label="Confirmación pendiente">
+                <p className="whitespace-pre-wrap">{chat.pending.summary}</p>
                 {chat.pending.block && (
-                  <div className="mb-3">
+                  <div className="mt-2">
                     <ProposalEditor key={chat.pending.actionId} block={chat.pending.block} editable={chat.pending.editable} onChange={setEdit} />
                   </div>
                 )}
                 {chat.pending.items && (
-                  <ul className="mb-3 list-disc pl-5 text-sm text-muted">
+                  <ul className="mt-2 list-disc pl-5 text-muted">
                     {chat.pending.items.map((it, i) => (
                       <li key={i}>{typeof it === 'string' ? it : (it.summary ?? JSON.stringify(it))}</li>
                     ))}
                   </ul>
                 )}
-                <div className="flex gap-3">
-                  <button type="button" onClick={() => chat.confirm(true, edit)} className="rounded-full bg-accent px-5 py-1.5 text-sm font-medium text-deep hover:bg-accent/85">Confirmar</button>
-                  <button type="button" onClick={() => chat.confirm(false)} className="rounded-full border border-line px-5 py-1.5 text-sm hover:border-accent">Rechazar</button>
+                <div className="mt-2.5 flex gap-2">
+                  <button type="button" onClick={() => chat.confirm(true, edit)} className="rounded-full bg-accent px-4 py-1 text-sm font-medium text-deep hover:bg-accent/85">Confirmar</button>
+                  <button type="button" onClick={() => chat.confirm(false)} className="rounded-full border border-line px-4 py-1 text-sm hover:border-accent">Rechazar</button>
                 </div>
               </div>
             )}

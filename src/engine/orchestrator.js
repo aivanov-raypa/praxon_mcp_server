@@ -195,15 +195,17 @@ export class Orchestrator {
   }
 
   /** One sentence of the response: with ElevenLabs audio if the app supports it; if that fails, text only (Android voice). */
-  #sayChunk(turn, emit, text, previousText) {
+  #sayChunk(turn, emit, text, previousText, raw) {
+    // `markdown`: the sentence as the model wrote it, only when it carries formatting (line breaks, lists, bold); `text` stays clean for voice.
+    const shown = raw && /[\n*`]|^\s*\d+[.)]\s/.test(raw) ? { markdown: raw.slice(0, 4000) } : {};
     if (!turn.audio || !this.#voice) {
-      this.#say(turn, emit, { type: 'assistant_chunk', text });
+      this.#say(turn, emit, { type: 'assistant_chunk', text, ...shown });
       return;
     }
     const audio = this.#voice.synthesize(text, { signal: turn.signal, previousText }).catch(() => null); // starts right away, in parallel
     turn.out = turn.out.then(async () => {
       const a = await audio;
-      this.#deliver(turn, emit, a ? { type: 'assistant_audio', text, format: a.format, data: a.data } : { type: 'assistant_chunk', text });
+      this.#deliver(turn, emit, a ? { type: 'assistant_audio', text, ...shown, format: a.format, data: a.data } : { type: 'assistant_chunk', text, ...shown });
     });
   }
 
@@ -219,8 +221,8 @@ export class Orchestrator {
   async #loop(session, turn, emit) {
     for (let step = 0; step < this.#config.MAX_TOOL_ITERATIONS; step++) {
       let previous = '';
-      const chunker = new SentenceChunker((text) => {
-        this.#sayChunk(turn, emit, text, previous);
+      const chunker = new SentenceChunker((text, raw) => {
+        this.#sayChunk(turn, emit, text, previous, raw);
         previous = text;
       });
       let message;
@@ -387,6 +389,7 @@ export class Orchestrator {
    */
   #isDirect(tool, args, toolUses, turn, session) {
     if (!this.#config.DIRECT_WRITE || !turn.byUser || session.pending) return false;
+    if (tool.connector === 'salesforce') return false; // Salesforce writes always go through the human's confirmation, whatever the configuration says
     if (!(this.#config.DIRECT_WRITE_TOOLS ?? []).includes(tool.name) || args.ordenExplicita !== true) return false;
     return toolUses.filter((u) => this.#registry.get(u.name)?.risk === 'write').length === 1;
   }
@@ -447,7 +450,9 @@ export class Orchestrator {
     const { _bloques, ...rest } = out;
     const { blocks, rejected } = parseBlocks(_bloques);
     if (blocks.length && show) show(blocks);
-    return { ...rest, bloques_mostrados: show ? blocks.length : 0, ...(rejected && { bloques_rechazados: rejected }) };
+    // The anchored record links are kept in the stored result (the model's history is what a saved conversation reopens from); the model must not repeat them.
+    const links = blocks.filter((b) => b.tipo === 'registro' && b.enlace && b.ancla).map((b) => ({ texto: b.ancla, titulo: b.titulo, url: b.enlace }));
+    return { ...rest, bloques_mostrados: show ? blocks.length : 0, ...(links.length && { enlaces_guardados: links }), ...(rejected && { bloques_rechazados: rejected }) };
   }
 
   async #log(event) {

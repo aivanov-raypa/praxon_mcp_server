@@ -1,4 +1,5 @@
 import { HttpError } from '../../http/helpers.js';
+import { detailOf } from '../tool_detail.js';
 
 /**
  * GET  /admin/api/tools                  every registered tool and whether it is enabled.
@@ -17,6 +18,7 @@ export function toolRoutes({ registry, toolControl, audit }) {
           risk: t.risk,
           description: t.description,
           enabled: !registry.isDisabled(t.name),
+          detail: detailOf(t),
         }));
         return { tools };
       },

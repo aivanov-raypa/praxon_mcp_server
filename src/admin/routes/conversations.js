@@ -16,15 +16,40 @@ const id = (v) => {
 };
 const off = () => new HttpError(501, 'El historial de conversaciones no está disponible.');
 
+/** Record links a tool result kept (`enlaces_guardados`), so that a reopened conversation shows them again. */
+function savedLinks(m) {
+  if (m.role !== 'user' || !Array.isArray(m.content)) return [];
+  const out = [];
+  for (const b of m.content) {
+    if (b?.type !== 'tool_result') continue;
+    const raw = typeof b.content === 'string' ? b.content : (b.content ?? []).map((c) => c?.text ?? '').join('');
+    if (!raw.includes('enlaces_guardados')) continue;
+    try {
+      for (const l of JSON.parse(raw).enlaces_guardados ?? []) {
+        if (typeof l?.texto === 'string' && typeof l?.url === 'string' && /^https:\/\//.test(l.url)) out.push({ texto: l.texto, url: l.url, titulo: typeof l.titulo === 'string' ? l.titulo : '' });
+      }
+    } catch {
+      /* a result that is not JSON has no links */
+    }
+  }
+  return out;
+}
+
 export function toMessages(history) {
   const out = [];
+  let links = [];
   for (const m of history) {
     if (m.role === 'user') {
       const text = userText(m);
       if (text) out.push({ role: 'user', text });
+      links.push(...savedLinks(m));
     } else if (m.role === 'assistant') {
       const text = typeof m.content === 'string' ? m.content : (m.content ?? []).filter((b) => b.type === 'text').map((b) => b.text).join(' ');
-      if (text.trim()) out.push({ role: 'assistant', text: text.trim() });
+      if (text.trim()) {
+        const mine = links.filter((l) => text.includes(l.texto));
+        out.push({ role: 'assistant', text: text.trim(), ...(mine.length && { links: mine }) });
+        links = [];
+      }
     }
   }
   return out;

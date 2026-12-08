@@ -14,13 +14,14 @@ const run = (name, args, ctx = sf) => {
 const [CASE1, CASE2, , CLOSED] = SAMPLE.cases;
 
 describe('salesforce read tools: registration', () => {
-  it('registers the eight read tools, all read-only and in the sf-read group', () => {
+  it('registers the read tools in the sf-read group and every write tool as write (sf-write, two of them sf-supervisor)', () => {
+    const reads = ['find_contact_asset', 'get_asset_history', 'get_case_context', 'get_case_emails', 'get_case_files', 'get_case_notes', 'get_case_overview', 'get_case_quotes', 'get_case_work', 'get_next_steps', 'get_quote_accessories', 'get_quote_lines', 'get_quote_pdf_link', 'get_related_cases', 'get_stage_assistant', 'get_stage_history', 'list_my_queue', 'open_record', 'search_cases', 'search_quote_products'];
     const tools = registry.list();
-    expect(tools.map((t) => t.name).sort()).toEqual(['salesforce_find_contact_asset', 'salesforce_get_asset_history', 'salesforce_get_case_context', 'salesforce_get_case_emails', 'salesforce_get_stage_assistant', 'salesforce_get_stage_history', 'salesforce_list_my_queue', 'salesforce_search_cases']);
-    for (const t of tools) {
-      expect(t.risk).toBe('read');
-      expect(groupOf(t)).toBe('sf-read');
-    }
+    const readTools = tools.filter((t) => t.risk === 'read');
+    expect(readTools.map((t) => t.name).sort()).toEqual(reads.map((n) => `salesforce_${n}`));
+    for (const t of readTools) expect(groupOf(t)).toBe('sf-read');
+    for (const t of tools.filter((t) => t.risk === 'write')) expect(groupOf(t)).toBe(['salesforce_assign_case', 'salesforce_create_service_appointment'].includes(t.name) ? 'sf-supervisor' : 'sf-write');
+    expect(tools.every((t) => ['read', 'write'].includes(t.risk))).toBe(true);
   });
   it('a Salesforce user gets only the time from the base group (reminders are a write channel); the legacy entries keep all of it', () => {
     const base = (name) => ({ name: `praxon_${name}`, connector: 'praxon', risk: 'local' });

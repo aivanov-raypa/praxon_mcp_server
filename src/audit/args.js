@@ -5,7 +5,7 @@
  */
 import { SF_ID } from '../lib/salesforce.js';
 
-const SF_ARGS = new Set(['caseId', 'assetId', 'limit']);
+const SF_ARGS = new Set(['caseId', 'assetId', 'limit', 'quoteId', 'opportunityId', 'ownerId', 'workOrderId', 'parentLineId', 'productId']);
 
 export function auditArgs(tool, args) {
   if (tool?.connector !== 'salesforce' || !args || typeof args !== 'object') return args;
@@ -25,7 +25,11 @@ export function toolErrorMessage(tool, err) {
   return err.message;
 }
 
+/** Business refusals carry text written by Salesforce rules (addresses, field values): only the code is logged. */
+const BUSINESS_CODES = new Set(['requirements', 'rule', 'conflict', 'not_allowed', 'invalid']);
+
 export function auditError(tool, err) {
   if (tool?.connector === 'salesforce' && err?.name !== 'SalesforceError') return 'error de la herramienta';
+  if (tool?.connector === 'salesforce' && BUSINESS_CODES.has(err.code)) return `rechazado por Salesforce (${err.code}${err.status ? `, ${err.status}` : ''})`;
   return err.message;
 }

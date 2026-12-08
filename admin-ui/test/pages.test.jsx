@@ -547,3 +547,26 @@ describe('alerts bell', () => {
     expect(await screen.findByText('No se pueden leer los avisos.')).toBeTruthy();
   });
 });
+
+describe('inline record links', () => {
+  it('splitAnchors turns a registro with ancla into a link only if the answer contains it', async () => {
+    const { splitAnchors } = await import('../src/Blocks.jsx');
+    const reg = (ancla, enlace = 'https://x.my.salesforce.com/lightning/r/Case/500/view') => ({ tipo: 'registro', objeto: 'Caso', titulo: 'Caso', enlace, ancla });
+    const { links, rest } = splitAnchors([reg('00036958'), reg('99999999'), reg('00036958', 'javascript:alert(1)'), { tipo: 'tabla', titulo: 't', columnas: [], filas: [] }], 'El caso 00036958 sigue abierto');
+    expect(links).toHaveLength(1);
+    expect(links[0].url).toMatch(/^https:/);
+    expect(rest).toHaveLength(3);
+  });
+
+  it('parseRich groups paragraphs, numbered and dashed lists and keeps continuation lines', async () => {
+    const { parseRich } = await import('../src/Blocks.jsx');
+    const blocks = parseRich('Te propongo:\n1. Escribir el diagnóstico\n   y los recambios\n2. Escalar el caso\n\n- uno\n- dos\nFin');
+    expect(blocks).toEqual([
+      { kind: 'p', lines: ['Te propongo:'] },
+      { kind: 'ol', items: ['Escribir el diagnóstico y los recambios', 'Escalar el caso'] },
+      { kind: 'ul', items: ['uno', 'dos'] },
+      { kind: 'p', lines: ['Fin'] },
+    ]);
+    expect(parseRich('**negrita** no es una lista')).toEqual([{ kind: 'p', lines: ['**negrita** no es una lista'] }]);
+  });
+});

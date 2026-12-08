@@ -14,6 +14,109 @@ export const safeHref = (v) => {
   }
 };
 
+/**
+ * A `registro` block with an `ancla` (text of the answer) becomes an inline link in the answer instead of a card, but only if the answer
+ * really contains that text; otherwise it stays a card, so a link is never lost. Only https links get through.
+ */
+export function splitAnchors(blocks, text) {
+  const links = [];
+  const rest = [];
+  for (const b of blocks) {
+    if (b?.tipo === 'registro' && b.ancla && safeHref(b.enlace) && typeof text === 'string' && text.includes(b.ancla)) links.push({ texto: b.ancla, url: b.enlace, titulo: b.titulo });
+    else rest.push(b);
+  }
+  return { links, rest };
+}
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The answer's text with each anchored fragment turned into a discreet link (dotted underline and a small arrow). */
+export function LinkedText({ text, links }) {
+  if (!links?.length) return text;
+  const byText = new Map(links.map((l) => [l.texto, l]));
+  const parts = text.split(new RegExp(`(${[...byText.keys()].sort((a, b) => b.length - a.length).map(escapeRe).join('|')})`));
+  return parts.map((part, i) => {
+    const l = byText.get(part);
+    return l ? (
+      <a key={i} href={l.url} target="_blank" rel="noopener noreferrer" title={`Abrir: ${l.titulo}`} className="text-warn underline decoration-dotted underline-offset-2 hover:decoration-solid">
+        {part}
+        <ExternalLink className="ml-0.5 inline size-3 -translate-y-px opacity-70" aria-hidden />
+      </a>
+    ) : (
+      part
+    );
+  });
+}
+
+const ORDERED = /^\s*\d+[.)]\s+/;
+const BULLET = /^\s*[-*•]\s+/;
+
+/** **bold** and `code` inside a line; the rest goes through LinkedText so record links keep working. */
+function Inline({ text, links }) {
+  return text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/).map((part, i) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) return <strong key={i} className="font-semibold"><LinkedText text={part.slice(2, -2)} links={links} /></strong>;
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) return <code key={i} className="rounded bg-ink/10 px-1 text-[0.85em]">{part.slice(1, -1)}</code>;
+    return <LinkedText key={i} text={part} links={links} />;
+  });
+}
+
+/** Parses the light formatting the assistant may use (paragraphs, numbered and dashed lists, bold) into blocks. */
+export function parseRich(text) {
+  const out = [];
+  let list = null;
+  let para = [];
+  const flush = () => {
+    if (para.length) out.push({ kind: 'p', lines: para });
+    para = [];
+  };
+  for (const line of String(text ?? '').replace(/\r/g, '').split('\n')) {
+    const kind = ORDERED.test(line) ? 'ol' : BULLET.test(line) ? 'ul' : null;
+    if (kind) {
+      flush();
+      if (!list || list.kind !== kind) {
+        list = { kind, items: [] };
+        out.push(list);
+      }
+      list.items.push(line.replace(kind === 'ol' ? ORDERED : BULLET, '').trim());
+    } else if (!line.trim()) {
+      flush();
+      list = null;
+    } else if (list && /^\s{2,}\S/.test(line)) {
+      list.items[list.items.length - 1] += ` ${line.trim()}`; // continuation of a list item
+    } else {
+      list = null;
+      para.push(line.trim());
+    }
+  }
+  flush();
+  return out;
+}
+
+/** The answer's text with its formatting (lists, bold) and its record links. */
+export function RichText({ text, links }) {
+  const blocks = parseRich(text);
+  return blocks.map((b, i) =>
+    b.kind === 'p' ? (
+      <span key={i} className={`block whitespace-pre-line ${i ? 'mt-1.5' : ''}`}>
+        <Inline text={b.lines.join('\n')} links={links} />
+      </span>
+    ) : (
+      (() => {
+        const Tag = b.kind;
+        return (
+          <Tag key={i} className={`${b.kind === 'ol' ? 'list-decimal' : 'list-disc'} space-y-0.5 pl-5 marker:text-warn ${i ? 'mt-1.5' : ''}`}>
+            {b.items.map((it, k) => (
+              <li key={k}>
+                <Inline text={it} links={links} />
+              </li>
+            ))}
+          </Tag>
+        );
+      })()
+    ),
+  );
+}
+
 const frame = 'animate-rise max-w-xl rounded-xl border border-line bg-panel/80 p-3 text-sm';
 
 function OpenLink({ href, children }) {

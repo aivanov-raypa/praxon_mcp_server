@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from './api.js';
+import { safeHref, splitAnchors } from './Blocks.jsx';
+
+const anchorsOf = (blocks) => blocks.filter((b) => b?.tipo === 'registro' && b.ancla && b.enlace);
 import { createPlayer, createSpeech, micSupported, startMic } from './voice.js';
 
 const VOICE_KEY = 'praxon.voz';
@@ -22,6 +25,9 @@ const newId = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.
 export function useChat() {
   const [state, setState] = useState('connecting'); // connecting | open | closed
   const [error, setError] = useState('');
+  const registry = useRef([]); // record links of this conversation: an anchor repeated in a later answer is linked again
+  const [links, setLinks] = useState([]);
+  const waiting = useRef([]); // registro blocks with anchor of the turn in progress, decided when the answer is complete
   const [messages, setMessages] = useState([]); // {id, role: 'user'|'assistant', text} | {id, role: 'card', titulo, filas}
   const [pending, setPending] = useState(null); // confirm_request waiting for an answer
   const [busy, setBusy] = useState(false);
@@ -98,8 +104,10 @@ export function useChat() {
       case 'assistant_audio':
         setMessages((list) => {
           const last = list.at(-1);
-          if (last?.role === 'assistant' && last.open) return [...list.slice(0, -1), { ...last, text: last.text + (/[.!?:;»)]$/.test(last.text) && !/^\s/.test(msg.text) ? ' ' : '') + msg.text }];
-          return [...list, { id: nextId(), role: 'assistant', text: msg.text, open: true }];
+          // With `markdown` the sentence comes as written (its own spaces and line breaks); without it, the clean text is joined with a space.
+          const piece = typeof msg.markdown === 'string' ? msg.markdown : msg.text;
+          if (last?.role === 'assistant' && last.open) return [...list.slice(0, -1), { ...last, text: last.text + (typeof msg.markdown !== 'string' && /[.!?:;»)]$/.test(last.text) && !/^\s/.test(msg.text) ? ' ' : '') + piece }];
+          return [...list, { id: nextId(), role: 'assistant', text: piece, open: true }];
         });
         // With server voice a sentence arrives as audio; a plain chunk while speaking is on means no server voice (or it failed): the browser reads it.
         if (speakRef.current && turn.current) {
@@ -111,7 +119,22 @@ export function useChat() {
         turn.current = false;
         setBusy(false);
         loadList.current();
-        setMessages((list) => list.map((m) => (m.open ? { ...m, open: false } : m)));
+        {
+          // The anchors of this turn are resolved against the complete answer (blocks may arrive before or after its text).
+          const held = waiting.current;
+          waiting.current = [];
+          setMessages((list) => {
+            const closed = list.map((m) => (m.open ? { ...m, open: false } : m));
+            if (!held.length) return closed;
+            const at = closed.findLastIndex((m) => m.role === 'assistant');
+            const { links: found, rest } = splitAnchors(held, closed[at]?.text);
+            if (found.length) {
+              registry.current = [...registry.current, ...found];
+              setLinks(registry.current);
+            }
+            return rest.length ? [...closed, { id: nextId(), role: 'blocks', blocks: rest }] : closed;
+          });
+        }
         break;
       case 'confirm_request':
         setPending({ actionId: msg.actionId, summary: msg.summary, items: msg.items ?? null, block: msg.block ?? null, editable: Boolean(msg.editable) });
@@ -147,7 +170,15 @@ export function useChat() {
         setMessages((list) => [...list, { id: nextId(), role: 'error', text: msg.message || 'No he podido transcribir el audio.' }]);
         break;
       case 'blocks':
-        if (Array.isArray(msg.blocks) && msg.blocks.length) setMessages((list) => [...list, { id: nextId(), role: 'blocks', blocks: msg.blocks }]);
+        if (Array.isArray(msg.blocks) && msg.blocks.length) {
+          const anchored = anchorsOf(msg.blocks);
+          const plain = msg.blocks.filter((b) => !anchored.includes(b));
+          if (anchored.length) {
+            if (turn.current) waiting.current = [...waiting.current, ...anchored];
+            else plain.push(...anchored); // outside a turn there is no answer to anchor to: cards
+          }
+          if (plain.length) setMessages((list) => [...list, { id: nextId(), role: 'blocks', blocks: plain }]);
+        }
         break;
       case 'card':
         setMessages((list) => [...list, { id: nextId(), role: 'card', titulo: msg.titulo, filas: msg.filas ?? [] }]);
@@ -251,7 +282,9 @@ export function useChat() {
       if (!alive.current) return;
       silence();
       switchTo(id);
-      setMessages(data.messages.map((m) => ({ ...m, id: nextId() })));
+      registry.current = data.messages.flatMap((m) => (Array.isArray(m.links) ? m.links.filter((l) => safeHref(l?.url)) : []));
+      setLinks(registry.current);
+      setMessages(data.messages.map(({ links: _links, ...m }) => ({ ...m, id: nextId() })));
       setPending(null);
       setBusy(false);
     } catch (err) {
@@ -269,6 +302,8 @@ export function useChat() {
       await api.post('/conversations/delete', { sessionId: id });
       if (id === session.current) {
         switchTo(newId());
+        registry.current = [];
+        setLinks([]);
         setMessages([]);
         setPending(null);
         setBusy(false);
@@ -317,6 +352,8 @@ export function useChat() {
     turn.current = false;
     silence();
     switchTo(newId());
+    registry.current = [];
+    setLinks([]);
     setMessages([]);
     setPending(null);
     setBusy(false);
@@ -430,5 +467,5 @@ export function useChat() {
   const last = messages.at(-1);
   // The state the spheres show: the same reading everywhere (assistant page and side menu).
   const mode = !wanted ? 'idle' : state !== 'open' ? 'offline' : listening ? 'listening' : talking ? 'speaking' : pending ? 'paused' : busy && last?.role === 'assistant' ? 'speaking' : busy ? 'thinking' : last?.role === 'error' ? 'alert' : 'idle';
-  return { state, error, messages, pending, busy, items, active, open, remove, say, confirm, cancel, reset, reconnect: connect, caps, canTalk, handsFree, startHandsFree, listening, heard, speak, setSpeak, talking, listen, level, mode, stopVoice, activate };
+  return { state, error, messages, links, pending, busy, items, active, open, remove, say, confirm, cancel, reset, reconnect: connect, caps, canTalk, handsFree, startHandsFree, listening, heard, speak, setSpeak, talking, listen, level, mode, stopVoice, activate };
 }

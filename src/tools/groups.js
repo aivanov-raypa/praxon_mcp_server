@@ -32,7 +32,7 @@ export const SF_ROLE_GROUPS = {
  */
 const SF_BASE_TOOLS = new Set(['hora_actual']);
 /** Salesforce tools only a supervisor can use (by name without prefix). */
-const SF_SUPERVISOR_TOOLS = new Set();
+const SF_SUPERVISOR_TOOLS = new Set(['assign_case', 'create_service_appointment']);
 
 /** Groups of a Salesforce identity from its roles. With no recognized role: empty list (not even `base`). */
 export function groupsForRoles(roles) {

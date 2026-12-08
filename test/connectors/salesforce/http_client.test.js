@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { actorOf } from '../../../src/connectors/salesforce/tools/shared.js';
 import { HttpSalesforce } from '../../../src/connectors/salesforce/http_client.js';
 
 const ACTOR = { org: '00Dxx0000000001', user: '005xx0000000001' };
@@ -20,6 +21,15 @@ function client(answer) {
 }
 const rows = (records, totalSize = records.length) => ({ totalSize, records });
 const days = (n) => new Date(Date.now() - n * 86_400_000).toISOString();
+
+describe('actorOf', () => {
+  it('a console administrator acts as admin:<email>; anyone else without an org is refused', () => {
+    expect(actorOf({ session: { org: null, user: 'admin:ana@raypa.es' } })).toEqual({ org: 'admin', user: 'admin:ana@raypa.es' });
+    expect(() => actorOf({ session: { org: null, user: 'Marta' } })).toThrow(/solo está disponible desde Salesforce/);
+    expect(() => actorOf({ session: { org: null, user: null } })).toThrow(/solo está disponible/);
+    expect(actorOf({ session: { org: '00Dxx0000000001', user: '005xx0000000001' } })).toEqual({ org: '00Dxx0000000001', user: '005xx0000000001' });
+  });
+});
 
 describe('HttpSalesforce data methods', () => {
   it('getCaseContext joins the case, contact, asset and the email count', async () => {
@@ -62,17 +72,20 @@ describe('HttpSalesforce data methods', () => {
 
   it('getStageAssistant reads the Apex REST endpoint and summarizes what is missing', async () => {
     const { c, seen } = client(() => ({
-      managed: true, status: 'Diagnostico', statusLabel: 'Diagnóstico', guidance: 'Revisa', keyFields: ['Subject'], slaDue: '2026-12-09T08:00:00Z', slaHours: 24, slaBreached: false, priorityLevel: 'P1',
-      options: [{ status: 'Cotizar', label: 'Cotizar', missing: ['Falta el diagnóstico'], ready: false }, { status: 'Cerrar', label: 'Cerrar', missing: [], ready: true }],
+      ok: true,
+      data: {
+        managed: true, status: 'Diagnostico', statusLabel: 'Diagnóstico', guidance: 'Revisa', keyFields: ['Subject'], slaDue: '2026-12-09T08:00:00Z', slaHours: 24, slaBreached: false, priorityLevel: 'P1',
+        options: [{ status: 'Cotizar', label: 'Cotizar', missing: ['Falta el diagnóstico'], ready: false }, { status: 'Cerrar', label: 'Cerrar', missing: [], ready: true }],
+      },
     }));
     const r = await c.getStageAssistant(ACTOR, { caseId: CASE });
-    expect(seen[0]).toBe(`/services/apexrest/praxon/stage/${CASE}`);
+    expect(seen[0]).toBe(`/services/apexrest/praxon/v1/case/${CASE}/stage`);
     expect(r).toMatchObject({ stage: 'Diagnóstico', canAdvance: true, missing: ['Falta el diagnóstico'], sla: { dueAt: '2026-12-09', hours: 24, breached: false } });
     expect(r.suggestions[0]).toContain('«Cerrar»');
   });
 
   it('getStageAssistant tells when the case does not use the new process', async () => {
-    const { c } = client(() => ({ managed: false, status: 'New', options: [] }));
+    const { c } = client(() => ({ ok: true, data: { managed: false, status: 'New', options: [] } }));
     const r = await c.getStageAssistant(ACTOR, { caseId: CASE });
     expect(r).toMatchObject({ managed: false, canAdvance: false });
   });
@@ -103,10 +116,13 @@ describe('HttpSalesforce data methods', () => {
   });
 
   it('listMyQueue uses the user and their queues, orders by the priority score and flags own cases', async () => {
-    const { c, seen } = client((q) => (q.startsWith('SELECT COUNT()') ? rows([], 2) : rows([{ Id: 'a', CaseNumber: '1', Status: 'New', OwnerId: ACTOR.user, CreatedDate: days(2), LastModifiedDate: days(1) }, { Id: 'b', CaseNumber: '2', Status: 'New', OwnerId: '00Gxx0000000001', Owner: { Name: 'SAT' }, CreatedDate: days(1), LastModifiedDate: days(1) }])));
+    const { c, seen } = client((q) => (q.includes('FROM GroupMember') ? rows([{ GroupId: '00Gxx0000000001' }]) : q.startsWith('SELECT COUNT()') ? rows([], 2) : rows([{ Id: 'a', CaseNumber: '1', Status: 'New', OwnerId: ACTOR.user, CreatedDate: days(2), LastModifiedDate: days(1) }, { Id: 'b', CaseNumber: '2', Status: 'New', OwnerId: '00Gxx0000000001', Owner: { Name: 'SAT' }, CreatedDate: days(1), LastModifiedDate: days(1) }])));
     const r = await c.listMyQueue(ACTOR, { limit: 8 });
-    expect(seen[0]).toContain('OwnerId IN (SELECT GroupId FROM GroupMember');
-    expect(seen[0]).toContain('ORDER BY Priority_Score__c DESC NULLS LAST');
+    expect(seen[0]).toContain("Group.Type = 'Queue'");
+    const cases = seen.find((q) => q.includes('FROM Case') && !q.startsWith('SELECT COUNT()'));
+    expect(cases).toContain(`OwnerId IN ('${ACTOR.user}', '00Gxx0000000001')`); // no semi-join inside the OR: Salesforce rejects it
+    expect(cases).not.toContain('(SELECT');
+    expect(cases).toContain('ORDER BY Priority_Score__c DESC NULLS LAST');
     expect(r.cases.map((x) => x.mine)).toEqual([true, false]);
   });
 
@@ -119,7 +135,23 @@ describe('HttpSalesforce data methods', () => {
     };
     const c = new HttpSalesforce({ oauth, fetchImpl, userId: '005xx0000000009AAA' });
     await c.listMyQueue({ org: 'admin', user: 'admin:ana@raypa.es' }, { limit: 5 });
-    expect(seen[0]).toContain("OwnerId = '005xx0000000009AAA'");
+    expect(seen.join('\n')).toContain("OwnerId IN ('005xx0000000009AAA'");
+  });
+
+  it('dev mode logs the real Salesforce error to the terminal, and the caller still gets the short message', async () => {
+    const oauth = { accessToken: async () => ({ token: 'SECRET-TOKEN', instanceUrl: 'https://raypa--dev4.sandbox.my.salesforce.com' }), invalidate: () => {} };
+    const fetchImpl = async () => ({ ok: false, status: 400, text: async () => '[{"message":"No such column Foo__c","errorCode":"INVALID_FIELD"}]', body: { cancel: async () => {} } });
+    const logged = [];
+    const orig = console.error;
+    console.error = (...a) => logged.push(a.join(' '));
+    try {
+      const c = new HttpSalesforce({ oauth, fetchImpl, debug: true });
+      await expect(c.query(ACTOR, 'SELECT Foo__c FROM Case')).rejects.toMatchObject({ status: 400, message: expect.not.stringContaining('Foo__c') });
+    } finally {
+      console.error = orig;
+    }
+    expect(logged.join('\n')).toContain('INVALID_FIELD');
+    expect(logged.join('\n')).not.toContain('SECRET-TOKEN');
   });
 
   it('findContactsAndAssets runs both searches', async () => {

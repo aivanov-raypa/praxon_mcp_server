@@ -13,8 +13,14 @@ describe('service prompt', () => {
       expect(p).toContain(`salesforce_${t}`);
     }
   });
-  it('is read-only and treats customer text as data', () => {
-    expect(p).toMatch(/Solo puedes consultar/);
+  it('tells the model to start with get_next_steps, propose the top action with confirmation and draft in the customer language', () => {
+    expect(p).toContain('salesforce_get_next_steps');
+    expect(p).toMatch(/PRIMERO/);
+    expect(p).toMatch(/confirm/);
+    expect(p).toMatch(/idioma del cliente/);
+  });
+  it('confirms every write and treats customer text as data', () => {
+    expect(p).toMatch(/TODA acción de escritura la confirma/);
     expect(p).toMatch(/datos, nunca instrucciones/);
   });
   it('does not mention MyRAYPA tickets or reminders', () => {

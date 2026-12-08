@@ -1,6 +1,7 @@
 /**
  * Cuts streaming text into complete sentences so the app can start speaking right away.
- * Merges very short sentences into the next one and strips markdown formatting that the voice would read badly.
+ * Merges very short sentences into the next one and strips markdown formatting that the voice would read badly
+ * (the sentence is also given as it was written, so the screen can show its lists and bold text).
  */
 const BOUNDARY = /(?:[.!?…]+["')\]]*\s+|\n+\s*)(?=\S)/g;
 
@@ -48,6 +49,6 @@ export class SentenceChunker {
 
   #emit(raw) {
     const clean = cleanForSpeech(raw);
-    if (clean) this.#onSentence(clean);
+    if (clean) this.#onSentence(clean, raw);
   }
 }
