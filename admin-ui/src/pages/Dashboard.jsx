@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Pause, Play } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { api, errorMessage } from '../api.js';
 import { duration, eur, formatTime } from '../format.js';
 import Gauge from '../Gauge.jsx';
@@ -84,12 +85,12 @@ export default function Dashboard() {
           )}
         </Panel>
 
-        <Panel title="Herramientas">
-          <dl className="grid grid-cols-3 gap-6">
-            <Stat label="Registradas" value={tools.total} />
-            <Stat label="Activas" value={tools.total - tools.disabled} />
-            <Stat label="Desactivadas" value={tools.disabled} />
-          </dl>
+        <Panel title="Herramientas" action={<Link to="/herramientas" className="text-xs text-accent underline">Gestionar</Link>}>
+          <p className="font-mono text-2xl">
+            {tools.total - tools.disabled}
+            <span className="text-base text-muted"> activas de {tools.total}</span>
+          </p>
+          {tools.disabled > 0 && <p className="mt-1 text-xs text-warn">{tools.disabled} desactivadas</p>}
         </Panel>
 
         <Panel title="Ritmo del modelo">

@@ -11,6 +11,7 @@ import Usage from './pages/Usage.jsx';
 import Work from './pages/Work.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Knowledge from './pages/Knowledge.jsx';
+import MapPage from './pages/Map.jsx';
 import Login from './pages/Login.jsx';
 import Tools from './pages/Tools.jsx';
 
@@ -30,6 +31,7 @@ export default function App() {
         <Route path="moviles" element={<PanelPage panel="devices" title="Móviles" intro="Dispositivos emparejados con Praxon. Puedes revocar el acceso de uno." />} />
         <Route path="memoria" element={<PanelPage panel="memoria" title="Memoria" intro="Lo que Praxon recuerda. Puedes revisar y olvidar." />} />
         <Route path="administradores" element={<Admins />} />
+        <Route path="mapa" element={<MapPage />} />
         <Route path="auditoria" element={<Audit />} />
         <Route path="herramientas" element={<Tools />} />
         <Route path="conocimiento" element={<Knowledge />} />

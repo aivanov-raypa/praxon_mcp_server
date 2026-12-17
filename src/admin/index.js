@@ -9,6 +9,7 @@ import { conversationRoutes } from './routes/conversations.js';
 import { auditRoutes } from './routes/audit.js';
 import { alertRoutes } from './routes/alerts.js';
 import { connectionRoutes } from './routes/connections.js';
+import { mapRoutes } from './routes/map.js';
 import { knowledgeRoutes } from './routes/knowledge.js';
 import { statusRoutes } from './routes/status.js';
 import { toolRoutes } from './routes/tools.js';
@@ -35,7 +36,7 @@ export function createAdmin({ config, db, audit, registry, toolControl, pause, b
     maxFailures: config.ADMIN_LOGIN_MAX_FAILURES,
   });
   const tickets = new WsTickets({ now });
-  const sections = registry ? [...auditRoutes({ audit }), ...toolRoutes({ registry, toolControl, audit }), ...statusRoutes({ pause, budget, registry, alerts }), ...connectionRoutes({ connections }), ...alertRoutes({ audit, alerts }), ...knowledgeRoutes({ knowledge, audit }), ...assistantRoutes({ panels, usage, agents, triage, tickets, groups: config.ADMIN_CHAT_GROUPS }), ...conversationRoutes({ conversations })] : [];
+  const sections = registry ? [...auditRoutes({ audit }), ...toolRoutes({ registry, toolControl, audit }), ...statusRoutes({ pause, budget, registry, alerts }), ...connectionRoutes({ connections }), ...mapRoutes({ registry, toolControl, audit, connections, pause, budget }), ...alertRoutes({ audit, alerts }), ...knowledgeRoutes({ knowledge, audit }), ...assistantRoutes({ panels, usage, agents, triage, tickets, groups: config.ADMIN_CHAT_GROUPS }), ...conversationRoutes({ conversations })] : [];
   // Administrators are managed even when the rest of the sections are not wired (they only need the store and the audit).
   const accounts = adminRoutes({ auth, store, audit });
   const router = createAdminRouter({ auth, routes: [...sections, ...accounts, ...routes], secureCookie: !config.ADMIN_INSECURE_COOKIE, trustProxy: config.ADMIN_TRUST_PROXY ?? 0, ...(uiDir && { uiDir }) });

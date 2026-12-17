@@ -196,7 +196,7 @@ export class Triage {
             results.push(result(tu.id, ...(await this.#propose(tu.input, acciones, session))));
           } else {
             const tool = this.#registry.get(tu.name);
-            if (!tool || !offered(tool)) {
+            if (!tool || !offered(tool) || this.#registry.isDisabled(tool.name)) {
               results.push(result(tu.id, 'Esa herramienta no está disponible en la revisión. Solo puedes consultar y proponer acciones.', true));
               continue;
             }
@@ -280,7 +280,7 @@ export class Triage {
    * created by the server: the model cannot propose agents.
    */
   async #agrupar(acciones, sugerencias, session, user) {
-    const detalle = this.#registry.get('myraypa_detalle_ticket');
+    const detalle = this.#registry.isDisabled('myraypa_detalle_ticket') ? null : this.#registry.get('myraypa_detalle_ticket');
     const lanzar = this.#registry.get(AGENT_TOOL);
     const ids = [];
     for (const a of acciones) if (a.ticketId && !ids.includes(a.ticketId)) ids.push(a.ticketId);

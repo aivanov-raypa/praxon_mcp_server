@@ -463,7 +463,7 @@ describe('usage', () => {
   });
 });
 
-describe('connections block on Estado', () => {
+describe('connections strip on Estado', () => {
   const conexiones = {
     comprobado: '2026-12-07T10:00:00.000Z',
     conexiones: [
@@ -474,25 +474,14 @@ describe('connections block on Estado', () => {
     ],
   };
 
-  it('lists every system with its state, and tells a response from a mere configuration', async () => {
+  it('summarises how many are online, names the ones that fail and links to the map, without forcing a new check', async () => {
     routes['GET /connections'] = ok(conexiones);
     mount('/');
-    expect(await screen.findByText('Conexiones con sistemas')).toBeTruthy();
-    expect(await screen.findByText('MyRAYPA')).toBeTruthy();
-    expect(screen.getByText('Responde')).toBeTruthy();
-    expect(screen.getByText('Con fallo')).toBeTruthy();
-    expect(screen.getByText('Configurado')).toBeTruthy();
-    expect(screen.getByText('No configurado')).toBeTruthy();
-    expect(screen.getByText(/42 ms/)).toBeTruthy();
-    expect(screen.getByText(/1 con fallo/)).toBeTruthy();
-  });
-
-  it('"Comprobar ahora" asks the server for a fresh reading', async () => {
-    routes['GET /connections'] = ok(conexiones);
-    mount('/');
-    await screen.findByText('MyRAYPA');
-    await userEvent.click(screen.getByRole('button', { name: /Comprobar ahora/ }));
-    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/connections', { params: { refresh: 1 } }));
+    expect(await screen.findByText(/1 de 4 en línea/)).toBeTruthy();
+    expect(screen.getByText(/1 con fallo \(GitHub\)/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Ver el mapa' }).getAttribute('href')).toBe('/mapa');
+    expect(api.get).not.toHaveBeenCalledWith('/connections', { params: { refresh: 1 } });
+    expect(screen.queryByRole('button', { name: /Comprobar ahora/ })).toBeNull();
   });
 
   it('a failure to read them is said, and the rest of the page keeps working', async () => {

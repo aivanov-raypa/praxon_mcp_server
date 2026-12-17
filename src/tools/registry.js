@@ -29,7 +29,25 @@ export class ToolRegistry {
   }
 
   isDisabled(name) {
-    return Boolean(this.#control?.isDisabled(name));
+    if (this.#control?.isDisabled(name)) return true;
+    const connector = this.#tools.get(name)?.connector;
+    return Boolean(connector && this.#control?.isConnectorDisabled?.(connector));
+  }
+
+  /** True when the whole connection was switched off (as opposed to individual tools). */
+  isConnectorDisabled(connector) {
+    return Boolean(this.#control?.isConnectorDisabled?.(connector));
+  }
+
+  /** The connectors that have tools: [{ name, tools: [tool, ...] }], in registration order. */
+  connectors() {
+    const by = new Map();
+    for (const t of this.#tools.values()) {
+      if (!t.connector) continue;
+      if (!by.has(t.connector)) by.set(t.connector, []);
+      by.get(t.connector).push(t);
+    }
+    return [...by].map(([name, tools]) => ({ name, tools }));
   }
 
   register(tool) {

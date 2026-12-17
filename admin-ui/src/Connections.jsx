@@ -1,78 +1,49 @@
-import { useCallback, useEffect, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api, errorMessage } from './api.js';
-import { Button, Loading, Panel, Pill } from './ui.jsx';
+import { Panel } from './ui.jsx';
 
 /**
- * State of Praxon's connections with the systems it works with (GET /connections). "Responde" means a real call was answered;
- * "Configurado" only means the credentials are there (the model, voice or Google are not called, to spend nothing and read nothing).
+ * One-line summary of Praxon's connections for Estado (GET /connections, the last reading; it never forces a new check).
+ * The detail, the traffic and the switches live on the Mapa page: this only says whether something needs attention.
  */
-const STATE = {
-  ok: { label: 'Responde', tone: 'on', dot: 'bg-ok' },
-  error: { label: 'Con fallo', tone: 'bad', dot: 'bg-alert' },
-  simulado: { label: 'Simulado', tone: 'warn', dot: 'bg-warn' },
-  configurado: { label: 'Configurado', tone: 'off', dot: 'bg-muted' },
-  sin_configurar: { label: 'No configurado', tone: 'off', dot: 'bg-off' },
-};
-const clock = (iso) => new Date(iso).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const DOT = { ok: 'bg-ok', error: 'bg-alert', simulado: 'bg-warn', configurado: 'bg-muted', sin_configurar: 'bg-off' };
 
 export default function ConnectionsPanel() {
-  const [state, setState] = useState({ data: null, error: '', busy: true });
-
-  const load = useCallback((refresh = false) => {
-    setState((s) => ({ ...s, busy: true }));
-    return api.get('/connections', refresh ? { params: { refresh: 1 } } : undefined).then(
-      (r) => setState({ data: r.data, error: '', busy: false }),
-      (e) => setState((s) => ({ ...s, error: errorMessage(e), busy: false })),
-    );
-  }, []);
+  const [state, setState] = useState({ data: null, error: '' });
   useEffect(() => {
-    load();
-  }, [load]);
+    let live = true;
+    api.get('/connections').then(
+      (r) => live && setState({ data: r.data, error: '' }),
+      (e) => live && setState({ data: null, error: errorMessage(e) }),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
 
-  const { data, error, busy } = state;
-  const items = data?.conexiones ?? [];
-  const failing = items.filter((c) => c.estado === 'error').length;
+  const items = state.data?.conexiones ?? [];
+  const failing = items.filter((c) => c.estado === 'error');
+  const online = items.filter((c) => c.estado === 'ok').length;
 
   return (
-    <Panel
-      title="Conexiones con sistemas"
-      tone={failing ? 'alert' : 'line'}
-      className="mt-4"
-      action={
-        <Button icon={RefreshCw} busy={busy} onClick={() => load(true)} aria-label="Comprobar ahora">
-          Comprobar ahora
-        </Button>
-      }
-    >
-      {!data && (error ? <p role="alert" className="text-sm text-alert">{error}</p> : <Loading />)}
-      {data && (
-        <>
-          <p className="mb-4 text-xs text-muted" role="status">
-            {failing ? `${failing} con fallo. ` : ''}Comprobado a las {clock(data.comprobado)}. «Configurado» significa que las credenciales están, no que se haya hecho una llamada.
-          </p>
-          {error && <p role="alert" className="mb-3 text-sm text-alert">No se ha podido actualizar ({error}).</p>}
-          <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {items.map((c) => {
-              const st = STATE[c.estado] ?? STATE.configurado;
-              return (
-                <li key={c.id} className="flex items-start gap-3 rounded-[3px] border border-line/70 bg-panel/50 p-3">
-                  <span aria-hidden className={`mt-1.5 size-2 shrink-0 rounded-full ${st.dot}`} />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-medium">{c.nombre}</span>
-                      <Pill tone={st.tone}>{st.label}</Pill>
-                    </div>
-                    <p className="mt-1 text-xs leading-relaxed text-muted">
-                      {c.detalle}
-                      {typeof c.ms === 'number' && <span className="ml-1 font-mono">· {c.ms} ms</span>}
-                    </p>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </>
+    <Panel title="Conexiones" tone={failing.length ? 'alert' : 'line'} className="mt-4">
+      {!state.data && (state.error ? <p role="alert" className="text-sm text-alert">{state.error}</p> : <p className="text-sm text-muted">Cargando…</p>)}
+      {state.data && (
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+          <span className="flex items-center gap-1" aria-hidden>
+            {items.map((c) => (
+              <span key={c.id} title={c.nombre} className={`size-2.5 rounded-full ${DOT[c.estado] ?? DOT.configurado}`} />
+            ))}
+          </span>
+          <span role="status">
+            {online} de {items.length} en línea
+            {failing.length ? <span className="text-alert"> · {failing.length} con fallo ({failing.map((c) => c.nombre).join(', ')})</span> : ''}
+          </span>
+          <Link to="/mapa" className="ml-auto text-accent underline">
+            Ver el mapa
+          </Link>
+        </div>
       )}
     </Panel>
   );

@@ -29,6 +29,18 @@ export class ToolControl {
     return this.#off.has(name);
   }
 
+  /**
+   * A whole connection switched off from the console's map. It is stored in the same list as `connector:<name>` (a tool name can
+   * never contain ':'), so the file keeps its format and a version that does not know connections just ignores those entries.
+   */
+  isConnectorDisabled(connector) {
+    return this.#off.has(`connector:${connector}`);
+  }
+
+  async setConnector(connector, enabled) {
+    await this.set(`connector:${connector}`, enabled);
+  }
+
   list() {
     return [...this.#off];
   }

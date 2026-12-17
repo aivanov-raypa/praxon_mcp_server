@@ -57,7 +57,7 @@ export class JsonlAudit {
    * Latest events (most recent first). Filters: `event` (exact type), `texto` (appears in the line),
    * `desde` (ISO). Reads the whole file, which is bounded by retention.
    */
-  async tail({ limit = 50, event, texto, desde } = {}) {
+  async tail({ limit = 50, event, texto, desde, tools } = {}) {
     let raw;
     try {
       raw = await readFile(this.#path, 'utf8');
@@ -72,7 +72,27 @@ export class JsonlAudit {
           return null;
         }
       }),
-      { limit, event, texto, desde },
+      { limit, event, texto, desde, tools },
+    );
+  }
+
+  /** Per-tool figures of the `tool_call` events since `desde` (see aggregateToolStats). Reads the whole file, bounded by retention. */
+  async toolStats(opts) {
+    let raw;
+    try {
+      raw = await readFile(this.#path, 'utf8');
+    } catch {
+      return [];
+    }
+    return aggregateToolStats(
+      raw.split('\n').filter(Boolean).map((l) => {
+        try {
+          return JSON.parse(l);
+        } catch {
+          return null;
+        }
+      }),
+      opts,
     );
   }
 
@@ -91,7 +111,8 @@ export class JsonlAudit {
 }
 
 /** Filters and sorts (most recent first) a list of already parsed events. */
-export function filterEvents(events, { limit = 50, event, texto, desde } = {}) {
+export function filterEvents(events, { limit = 50, event, texto, desde, tools } = {}) {
+  const toolSet = Array.isArray(tools) ? new Set(tools) : null;
   const needle = texto ? String(texto).toLowerCase() : null;
   const from = desde ? Date.parse(desde) : null;
   const out = [];
@@ -99,11 +120,44 @@ export function filterEvents(events, { limit = 50, event, texto, desde } = {}) {
     const e = events[i];
     if (!e) continue;
     if (event && e.event !== event) continue;
+    if (toolSet && !toolSet.has(e.tool)) continue;
     if (from && !(Date.parse(e.ts) >= from)) continue;
     if (needle && !JSON.stringify(e).toLowerCase().includes(needle)) continue;
     out.push(e);
   }
   return out;
+}
+
+/**
+ * Traffic per tool from already parsed events: only `tool_call` events (the ones that say how a call ended) since `desde`
+ * (ms since the epoch). Returns [{ tool, calls, errors, writes, totalMs, timed, users, last, buckets: [{ t, calls, errors }] }] where `t` is the
+ * start of each `bucketMs` slice. Shared by the JSONL file, the in-memory audit and the tests; PostgreSQL does the same in SQL.
+ */
+export function aggregateToolStats(events, { desde = 0, bucketMs = 3_600_000 } = {}) {
+  const by = new Map();
+  for (const e of events) {
+    if (!e || e.event !== 'tool_call' || typeof e.tool !== 'string') continue;
+    const at = Date.parse(e.ts);
+    if (!(at >= desde)) continue;
+    let r = by.get(e.tool);
+    if (!r) by.set(e.tool, (r = { tool: e.tool, calls: 0, errors: 0, writes: 0, totalMs: 0, timed: 0, users: new Set(), last: null, buckets: new Map() }));
+    const failed = e.ok === false;
+    r.calls++;
+    if (failed) r.errors++;
+    if (e.risk === 'write') r.writes++;
+    if (Number.isFinite(e.durationMs)) {
+      r.totalMs += e.durationMs;
+      r.timed++;
+    }
+    if (e.user) r.users.add(e.user);
+    if (!r.last || at > Date.parse(r.last)) r.last = new Date(at).toISOString();
+    const t = Math.floor(at / bucketMs) * bucketMs;
+    const b = r.buckets.get(t) ?? { t, calls: 0, errors: 0 };
+    b.calls++;
+    if (failed) b.errors++;
+    r.buckets.set(t, b);
+  }
+  return [...by.values()].map(({ users, buckets, ...r }) => ({ ...r, users: users.size, buckets: [...buckets.values()].sort((a, b) => a.t - b.t) }));
 }
 
 /** For tests. */
@@ -121,6 +175,10 @@ export class MemoryAudit {
 
   async tail(opts) {
     return filterEvents(this.events, opts);
+  }
+
+  async toolStats(opts) {
+    return aggregateToolStats(this.events, opts);
   }
 
   of(type) {
